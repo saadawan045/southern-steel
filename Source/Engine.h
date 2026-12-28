@@ -12,6 +12,7 @@ struct Biquad
 {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
     void reset() { z1 = z2 = 0; }
+    void like (const Biquad& o) { b0 = o.b0; b1 = o.b1; b2 = o.b2; a1 = o.a1; a2 = o.a2; }      // same filter, own memory
     inline double operator() (double x)
     {
         const double y = b0 * x + z1;
@@ -84,6 +85,11 @@ struct AmpPath
         hi.shelf (sr, v.trebF, (p[treble] - 5) * 1.8 + 2.0, true);
         prs.peak (sr, 4200, (p[pres] - 5) * 1.1, 0.8);
     }
+    void like (const AmpPath& o)
+    {
+        tightF.like (o.tightF); pre.like (o.pre); bright.like (o.bright); l1.like (o.l1); dc.like (o.dc); l2.like (o.l2); dc2.like (o.dc2); lo.like (o.lo); mi.like (o.mi); hi.like (o.hi); prs.like (o.prs);
+        g1 = o.g1; g2 = o.g2; bias = o.bias; biasOut = o.biasOut; hard = o.hard; power = o.power;
+    }
     inline double operator() (double x)
     {
         x = bright (pre (tightF (x))) * g1;
@@ -96,14 +102,14 @@ struct AmpPath
 
 struct ModDelay
 {
-    std::vector<float> buf; int w = 0;
-    void prepare (int n) { buf.assign ((size_t) n, 0.0f); w = 0; }
-    void clear() { std::fill (buf.begin(), buf.end(), 0.0f); }
-    void push (float x) { buf[(size_t) w] = x; if (++w == (int) buf.size()) w = 0; }
+    std::vector<float> buf; int w = 0, filled = 0;
+    void prepare (int n) { buf.assign ((size_t) n, 0.0f); w = filled = 0; }
+    void clear() { filled = 0; }                                   // instant: old samples are simply never read again
+    void push (float x) { buf[(size_t) w] = x; if (++w == (int) buf.size()) w = 0; if (filled < (int) buf.size()) ++filled; }
     float read (double d) const   // delay in samples, 1 = most recent sample
     {
         const int n = (int) buf.size();
-        d = juce::jlimit (1.0, (double) n - 3, d);
+        d = juce::jlimit (1.0, (double) n - 3, d); if (d + 1 > filled) return 0.0f;
         double pos = w - d; if (pos < 0) pos += n;
         const int i = (int) pos; const float f = (float) (pos - i);
         const float a = buf[(size_t) (i % n)], b = buf[(size_t) ((i + 1) % n)];
@@ -219,17 +225,17 @@ private:
             if (! first) for (int b = 0; b < numB; ++b) resetBlock (b);
             order = ord; change = false;
             for (size_t i = 0; i < numP; ++i) p[i] = t[i];
-            update (true);
+            update (gAll);
         }
         fadeTo = change ? 0.0f : 1.0f;
-        const float k = first ? 1.0f : (float) (1 - std::exp (-n / (sr * 0.015))); bool dirty = false, dirtyM = false;
+        const float k = first ? 1.0f : (float) (1 - std::exp (-n / (sr * 0.015))); int dirty = 0;
         for (size_t i = 0; i < numP; ++i)
         {
             const float d = t[i] - p[i]; if (d == 0 || kParams[i].choices) continue;
-            p[i] = std::abs (d) < (kParams[i].hi - kParams[i].lo) * 1e-5f ? t[i] : p[i] + k * d; dirty = true; dirtyM = dirtyM || i == mqAmt;
+            p[i] = std::abs (d) < (kParams[i].hi - kParams[i].lo) * 1e-5f ? t[i] : p[i] + k * d; dirty |= groupOf ((int) i);
         }
-        for (size_t i = 0; i < kBands; ++i) { const float w = bandGain[i].load (std::memory_order_relaxed), d = w - mg[i]; if (d != 0) { mg[i] = std::abs (d) < 1e-3f ? w : mg[i] + k * d; dirtyM = true; } }
-        if (dirty || dirtyM) update (dirtyM);
+        for (size_t i = 0; i < kBands; ++i) { const float w = bandGain[i].load (std::memory_order_relaxed), d = w - mg[i]; if (d != 0) { mg[i] = std::abs (d) < 1e-3f ? w : mg[i] + k * d; dirty |= gMatch; } }
+        if (dirty) update (dirty);
         first = false;
     }
     float fadeTo = 1;
@@ -252,27 +258,34 @@ private:
             case bDelay: std::fill (dlD[0].buf.begin(), dlD[0].buf.end(), (float) bad); break; case bReverb: { float l[8], r[8]; std::fill_n (l, 8, (float) bad); std::fill_n (r, 8, (float) bad); reverb.processStereo (l, r, 8); break; } case bDouble: std::fill (dbl.buf.begin(), dbl.buf.end(), (float) bad); break; default: break; }
     }
 
-    void update (bool doMatch)
+    enum { gPq = 1, gSix = 2, gAmp = 4, gCab = 8, gWah = 16, gDrive = 32, gMatch = 64, gVerb = 128, gAll = 255 };
+    static int groupOf (int i)
+    {
+        if (i >= pqLoF && i <= pqHiQ) return gPq; if (i >= m100 && i <= m3k2) return gSix; if (i >= ampModel && i <= pres) return gAmp; if (i == micPos || i == lowCut || i == highCut) return gCab;
+        if (i == waPos || i == waRes) return gWah; if (i == drTone) return gDrive; if (i == mqAmt) return gMatch; if (i == rvSize || i == rvMix) return gVerb; return 0;   // the rest are read directly
+    }
+    void update (int what)
     {
         const auto* q = p.data(); const auto& v = kVoices[juce::jlimit (0, 4, (int) q[ampModel])]; const auto& cv = kCabs[juce::jlimit (0, 3, (int) q[cabModel])];
         const double f6[] = { 100, 200, 400, 800, 1600, 3200 }, pos = q[micPos]; const bool m58 = q[mic] > 0.5f;
-        for (int c = 0; c < 2; ++c)
+        auto twin = [] (auto& bank) { for (size_t i = 0; i < bank[0].size(); ++i) bank[1][i].like (bank[0][i]); };      // right channel copies the left's settings
+        if (what & gPq)   { pq[0][0].peak (sr, q[pqLoF], q[pqLoG], q[pqLoQ]); pq[0][1].peak (sr, q[pqMidF], q[pqMidG], q[pqMidQ]); pq[0][2].peak (sr, q[pqHiF], q[pqHiG], q[pqHiQ]); twin (pq); }
+        if (what & gSix)  { for (int i = 0; i < 6; ++i) six[0][(size_t) i].peak (sr, f6[i], q[m100 + i], 1.1); twin (six); }
+        if (what & gAmp)  { amps[0][0].set (osr, v, q, 0, 0); amps[0][1].set (osr, v, q, -3, -2); amps[0][2].set (osr, v, q, 8, 3); for (size_t i = 0; i < 3; ++i) amps[1][i].like (amps[0][i]); }
+        if (what & gCab)
         {
-            pq[c][0].peak (sr, q[pqLoF], q[pqLoG], q[pqLoQ]); pq[c][1].peak (sr, q[pqMidF], q[pqMidG], q[pqMidQ]); pq[c][2].peak (sr, q[pqHiF], q[pqHiG], q[pqHiQ]);
-            for (int i = 0; i < 6; ++i) six[c][(size_t) i].peak (sr, f6[i], q[m100 + i], 1.1);
-            amps[c][0].set (osr, v, q, 0, 0); amps[c][1].set (osr, v, q, -3, -2); amps[c][2].set (osr, v, q, 8, 3);
-            auto& k = cab[c];
+            auto& k = cab[0];
             k[0].hp (sr, cv.hpF, 0.9); k[1].peak (sr, cv.boomF, cv.boomG, 0.75); k[2].peak (sr, cv.dipF, cv.dipG, 0.9); k[3].peak (sr, cv.midF, cv.midG, 0.7); k[4].peak (sr, cv.p1F, cv.p1G, 1.0);
             k[5].peak (sr, cv.p2F * (m58 ? 0.86 : 1), cv.p2G - (m58 ? 1.5 : 0), 2.0); k[6].peak (sr, cv.nF, cv.nG, 3.5); k[7].shelf (sr, 2800, -1 - pos * 0.8, true);
-            k[8].lp (sr, cv.lpF * (m58 ? 0.92 : 1), 0.95); k[9].lp (sr, cv.lpF * (m58 ? 1.12 : 1.25), 0.6);
-            post[c][0].hp (sr, q[lowCut], 0.707); post[c][1].lp (sr, q[highCut], 0.707);
-            roomLp[c].lp (sr, 3500, 0.6); dcOut[c].hp (sr, 20, 0.707); dlLp[c].lp (sr, 3200, 0.6);
-            drHp[c].hp (sr * 4, 420, 0.5); drLp[c].lp (sr * 4, 1200 * std::pow (2.0, q[drTone] * 0.28), 0.6); drMid[c].peak (sr * 4, 750, 4, 0.7);
-            waBp[c].peak (sr, 380 * std::pow (2.0, q[waPos] * 0.255), 10 + q[waRes] * 0.9, 1.6 + q[waRes] * 0.35);
-            if (doMatch) for (int i = 0; i < kBands; ++i) match[c][(size_t) i].peak (sr, bandHz (i), mg[(size_t) i] * q[mqAmt], 4.3);
+            k[8].lp (sr, cv.lpF * (m58 ? 0.92 : 1), 0.95); k[9].lp (sr, cv.lpF * (m58 ? 1.12 : 1.25), 0.6); twin (cab);
+            post[0][0].hp (sr, q[lowCut], 0.707); post[0][1].lp (sr, q[highCut], 0.707); twin (post);
         }
-        dblTilt.shelf (sr, 2200, -1.0, true);
-        juce::Reverb::Parameters r; r.roomSize = 0.3f + 0.6f * q[rvSize]; r.damping = 0.45f; r.wetLevel = 0.33f * q[rvMix]; r.dryLevel = 0.5f; r.width = 1; reverb.setParameters (r);
+        if (what & gWah)   { waBp[0].peak (sr, 380 * std::pow (2.0, q[waPos] * 0.255), 10 + q[waRes] * 0.9, 1.6 + q[waRes] * 0.35); waBp[1].like (waBp[0]); }
+        if (what & gDrive) { drLp[0].lp (sr * 4, 1200 * std::pow (2.0, q[drTone] * 0.28), 0.6); drLp[1].like (drLp[0]); }
+        if (what & gMatch) { for (int i = 0; i < kBands; ++i) match[0][(size_t) i].peak (sr, bandHz (i), mg[(size_t) i] * q[mqAmt], 4.3); twin (match); }
+        if (what == gAll) for (int c = 0; c < 2; ++c) { roomLp[c].lp (sr, 3500, 0.6); dcOut[c].hp (sr, 20, 0.707); dlLp[c].lp (sr, 3200, 0.6); drHp[c].hp (sr * 4, 420, 0.5); drMid[c].peak (sr * 4, 750, 4, 0.7); }
+        if (what == gAll) dblTilt.shelf (sr, 2200, -1.0, true);
+        if (what & gVerb) { juce::Reverb::Parameters r; r.roomSize = 0.3f + 0.6f * q[rvSize]; r.damping = 0.45f; r.wetLevel = 0.33f * q[rvMix]; r.dryLevel = 0.5f; r.width = 1; reverb.setParameters (r); }
     }
 
     void chunk (const float* in, float* L, float* R, int n, const Params& t, unsigned long long ord, juce::dsp::Convolution* conv)

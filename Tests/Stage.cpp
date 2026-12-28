@@ -85,6 +85,21 @@ int rateTests (const char* path, double at)
     return fails;
 }
 
+int profile (const char* path)
+{
+    { auto t = [] (const char* n, auto f) { const auto a = Time::getMillisecondCounterHiRes(); f(); std::cout << "      " << n << ": " << String (Time::getMillisecondCounterHiRes() - a, 0) << " ms" << std::endl; }; Rig g;
+      t ("first image", [] { Image i (Image::ARGB, 64, 64, true); Graphics q (i); q.fillAll (Colours::red); }); t ("default font", [] { Font f (FontOptions (12.0f)); f.getTypefacePtr(); }); for (auto* n : { "Franklin Gothic Medium", "Ink Free", "Courier New", "Georgia" }) t (n, [n] { Font f (FontOptions (n, 12.0f, 0)); f.getTypefacePtr(); });
+      t ("first text", [] { Image i (Image::ARGB, 64, 64, true); Graphics q (i); q.drawText ("abc", 0, 0, 60, 20, Justification::left); }); std::unique_ptr<AudioProcessorEditor> e; t ("editor", [&] { e.reset (g.p.createEditor()); }); e.reset(); t ("editor again", [&] { e.reset (g.p.createEditor()); }); }
+    const auto dry = load (path, 106, 8); SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_HIGHEST); const double sr = 48000; AudioBuffer<float> b (2, 64);
+    for (int w = 0; w < 6; ++w)
+    {
+        const char* nm[] = { "standard tone", "every unit on", "every unit on, amp in stereo", "switching albums", "all knobs moving", "loaded cabinet IR" }; Rig g; g.p.applyPreset (6); if (w == 1 || w == 2 || w == 4) for (int k = 0; k < numB; ++k) g.set (kParams[kOnParam[k]].id, 1); if (w == 2) { for (int i = 0; i < numB; ++i) if (g.p.blockAt (i) == bChorus) { g.p.moveBlock (i, 0); break; } } g.start (sr, 64, false); if (w == 5) { AudioBuffer<float> ir (1, 9600); Random r (1); for (int k = 0; k < 9600; ++k) ir.setSample (0, k, (r.nextFloat() - 0.5f) * std::exp (-k / 900.0f)); auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("steel_prof.wav"); f.deleteFile(); { WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> wr (wf.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); wr->writeFromAudioSampleBuffer (ir, 0, 9600); } g.p.loadIr (f); g.set ("cabMode", 1); Thread::sleep (200); f.deleteFile(); }
+        std::vector<double> c; for (size_t i = 0; i + 64 <= dry.size(); i += 64) { const int k = (int) (i / 64); if (w == 3 && k % 60 == 0) g.p.applyPreset (k / 60 % 11); if (w == 4) for (int q = 0; q < numP; ++q) if (! kParams[q].choices && q != outLvl && q != inTrim) g.p.state.getParameter (kParams[q].id)->setValueNotifyingHost (0.5f + 0.4f * (float) std::sin (k * 0.02 + q)); for (int h = 0; h < 2; ++h) b.copyFrom (h, 0, dry.data() + i, 64); const auto t = Time::getMillisecondCounterHiRes(); g.p.processBlock (b, g.m); c.push_back (Time::getMillisecondCounterHiRes() - t); }
+        std::sort (c.begin(), c.end()); std::cout << "      " << String (nm[w]).paddedRight (' ', 30) << " typical " << String (c[c.size() / 2], 3) << "  99.9% " << String (c[(size_t) (c.size() * 0.999)], 3) << "  worst " << String (c.back(), 3) << " ms of 1.33" << std::endl;
+    }
+    return 0;
+}
+
 size_t memory() { PROCESS_MEMORY_COUNTERS c {}; GetProcessMemoryInfo (GetCurrentProcess(), &c, sizeof (c)); return c.PagefileUsage; }
 
 int soak (const char* path, double minutes, int seed)      // simulated hours, with a player who will not leave it alone
@@ -131,6 +146,6 @@ int live (const char* path, double seconds, int seed, int only)               //
 int stage (int argc, char** argv)
 {
     const String w (argv[2]); if (argc < 4) return 2; const double a = argc > 4 ? String (argv[4]).getDoubleValue() : 0; int r = 2;
-    if (w == "live") r = live (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 2, argc > 6 ? String (argv[6]).getIntValue() : -1); else { ScopedJuceInitialiser_GUI gui; if (w == "hum") r = humTests (argv[3], a); if (w == "faults") r = faultTests (argv[3], a); if (w == "rates") r = rateTests (argv[3], a); if (w == "soak") r = soak (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 1); }
+    if (w == "live") r = live (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 2, argc > 6 ? String (argv[6]).getIntValue() : -1); else { ScopedJuceInitialiser_GUI gui; if (w == "profile") r = profile (argv[3]); if (w == "hum") r = humTests (argv[3], a); if (w == "faults") r = faultTests (argv[3], a); if (w == "rates") r = rateTests (argv[3], a); if (w == "soak") r = soak (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 1); }
     std::cout << (r ? "FAILED " + String (r) : String ("ALL PASSED")) << "  [" << w << "]" << std::endl; return r;
 }
