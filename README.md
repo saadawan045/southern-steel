@@ -1,0 +1,72 @@
+# Southern Steel
+
+A guitar amp plugin (VST3, Windows) with eleven tones inspired by Dimebag Darrell's records: nine Pantera albums, Damageplan's *New Found Power* and *Rebel Meets Rebel*.
+
+![Southern Steel](docs/v4.0.0.png)
+
+## How accurate are the tones?
+
+They are informed approximations. No one has published Dime's exact settings per album, and the album targets in `Source/Presets.h` are **estimates, not measurements of the records**. The index card in the plugin says how good the evidence is for each album. *Far Beyond Driven* (three Randalls at once) and *Reinventing the Steel* (RG100, one SM58) are the best documented; the 1980s albums and *Rebel Meets Rebel* have no documented rig.
+
+To get closer to a record, use the **Match** unit: load a clip where the guitar plays alone, press Learn, and play the same riff. It fits the EQ only.
+
+## Install
+
+1. Unzip [`releases/Southern-Steel-v4.0.0.zip`](releases/).
+2. Copy `Southern Steel.vst3` into `C:\Program Files\Common Files\VST3`.
+3. Rescan plugins in your DAW.
+
+## Listen
+
+[`demos/All albums back to back.wav`](demos/) plays one riff through every album in release order. The rest of `demos/` has each album on its own. They were rendered with v2.0.0; the album tones have not been re-voiced since.
+
+## Use
+
+- **Setlist:** click an album to load its tone.
+- **Pedalboard:** drag units to reorder them. The footswitches turn them on and off.
+- **IN meter:** aim for your loudest peaks to reach the green mark (-8 dB).
+- **Noise gate:** stop playing for a couple of seconds and the hum filter finds steady hum and notches it out. *Hum + Squeal* also catches a lone, loud whistle.
+- **Doubler:** switch it off if you record two takes and pan them yourself.
+
+For live use, choose an ASIO driver and a 128-sample buffer, and open the plugin window once before the set.
+
+## Build
+
+Needs Visual Studio 2022 Build Tools (C++ and CMake) and [JUCE 8.0.15](https://github.com/juce-framework/JUCE/releases/tag/8.0.15).
+
+```
+build.bat <JUCE folder> <short build folder>
+```
+
+Keep the build folder path short; Windows path limits apply.
+
+## Test
+
+The build also makes `SteelCheck.exe`:
+
+```
+SteelCheck "<path to Southern Steel.vst3>" <output folder>     full check
+SteelCheck --stage hum    <dry guitar.wav> <start seconds>     hum filter
+SteelCheck --stage faults <dry guitar.wav> <start seconds>     breaks every unit on purpose
+SteelCheck --stage rates  <dry guitar.wav> <start seconds>     sample rates, buffers, restarts
+SteelCheck --stage soak   <dry guitar.wav> <minutes> <seed>    long simulated sessions
+SteelCheck --stage live   <dry guitar.wav> <seconds> <seed> -1 <buffer>
+```
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `Source/Engine.h` | Audio engine: amps, cabinets, effects, fault recovery |
+| `Source/HumHunter.h` | Finds hum while you are not playing |
+| `Source/Match.h` | Record matching |
+| `Source/Presets.h`, `Curves.h` | The eleven tones |
+| `Source/Editor.cpp` | Interface |
+| `Tests/` | Checks and stress tests |
+| `releases/` | The plugin as it was at each version |
+
+See [CHANGELOG.md](CHANGELOG.md) for the timeline.
+
+## Credits
+
+Built with [JUCE](https://juce.com), which has its own licence terms (AGPLv3 or a JUCE licence). Written with Claude Code. Not affiliated with or endorsed by Pantera, the Abbott estate, Randall, Dunlop/MXR, Furman, Krank or Shure.

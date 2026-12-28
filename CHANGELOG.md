@@ -1,0 +1,45 @@
+# Timeline
+
+All versions were made on 28 December 2026. Each is tagged, and `releases/` holds the plugin as it was. Between the tags, the commits are the actual edits in order, including the mistakes and their fixes.
+
+## v4.0.0 - Stage ready
+
+![v4.0.0](docs/v4.0.0.png)
+
+- Self-learning hum filter in the noise gate, with an optional squeal catcher.
+- Fault recovery: a unit that fails is restarted on its own, and rested if it keeps failing.
+- Stress-test suite: hum, faults, sample rates, long sessions and live abuse.
+- Fixed: processing spikes at small buffers, and a click when moving units mid-note.
+
+## v3.0.0 - Rehearsal room
+
+![v3.0.0](docs/v3.0.0.png)
+
+- Interface redrawn as a real rig: pedalboard, handwritten setlist, needle meters, worn hardware.
+- Fixed before release: the first draft of this design could hang the host while the plugin unloaded.
+
+## v2.0.0 - Movable chain
+
+![v2.0.0](docs/v2.0.0.png)
+
+- Fourteen units that can be dragged into any order.
+- New pitch, wah, overdrive, delay and reverb. Flanger and chorus became units of their own.
+- Record matching.
+- Each album shaped after the amp, with its own cabinet, so they sound less alike.
+- Fixed: a flickering fade that added a faint tone near 22 kHz.
+
+Projects saved with v1 sound different from here on.
+
+## v1.1.0 - Tuned on real playing
+
+Interface unchanged from v1.0.0.
+
+- Brighter and less boomy, after testing with real dry guitar takes instead of a synthetic one.
+- Loudness matched between albums. One check fails by design: loudness on the synthetic guitar, which no longer sets the levels.
+- Mark on the input meter at -8 dB.
+
+## v1.0.0 - First version
+
+![v1.0.0](docs/v1.0.0.png)
+
+- Eleven album tones, gate, two EQs, amp, cabinet, doubler and cabinet IR loading.
