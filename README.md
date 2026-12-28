@@ -2,29 +2,32 @@
 
 A guitar amp plugin (VST3, Windows) with eleven tones inspired by Dimebag Darrell's records: nine Pantera albums, Damageplan's *New Found Power* and *Rebel Meets Rebel*.
 
-![Southern Steel](docs/v4.0.0.png)
+![Southern Steel](docs/v5.0.0.png)
 
 ## How accurate are the tones?
 
 They are informed approximations. No one has published Dime's exact settings per album, and the album targets in `Source/Presets.h` are **estimates, not measurements of the records**. The index card in the plugin says how good the evidence is for each album. *Far Beyond Driven* (three Randalls at once) and *Reinventing the Steel* (RG100, one SM58) are the best documented; the 1980s albums and *Rebel Meets Rebel* have no documented rig.
 
-To get closer to a record, use the **Match** unit: load a clip where the guitar plays alone, press Learn, and play the same riff. It fits the EQ only.
+To get closer to a record, open the **Match** unit and load a song from the album (WAV, FLAC or MP3 that you own). The plugin listens to the sides of the stereo mix, where double-tracked guitars usually sit, and fits its EQ to them. **Refine** then fits it to your own guitar while you play the same riff. It matches EQ only, not gain or playing.
+
+![Match](docs/match.png)
 
 ## Install
 
-1. Unzip [`releases/Southern-Steel-v4.0.0.zip`](releases/).
+1. Unzip [`releases/Southern-Steel-v5.0.0.zip`](releases/).
 2. Copy `Southern Steel.vst3` into `C:\Program Files\Common Files\VST3`.
 3. Rescan plugins in your DAW.
 
 ## Listen
 
-[`demos/All albums back to back.wav`](demos/) plays one riff through every album in release order. The rest of `demos/` has each album on its own. They were rendered with v2.0.0; the album tones have not been re-voiced since.
+[`demos/All albums back to back.wav`](demos/) plays one riff through every album in release order. The rest of `demos/` has each album on its own. `demos/Your squeals/` compares pinch harmonics before and after v5.0.0. The files in `demos/Your playing/` were rendered with v2.0.0.
 
 ## Use
 
 - **Setlist:** click an album to load its tone.
-- **Pedalboard:** drag units to reorder them. The footswitches turn them on and off.
+- **Pedalboard:** the signal runs left to right, from the guitar to the speakers. Drag units to reorder them. The footswitches turn them on and off.
 - **IN meter:** aim for your loudest peaks to reach the green mark (-8 dB).
+- **Squeal:** lifts pinch harmonics and leaves ordinary notes alone.
 - **Noise gate:** stop playing for a couple of seconds and the hum filter finds steady hum and notches it out. *Hum + Squeal* also catches a lone, loud whistle.
 - **Doubler:** switch it off if you record two takes and pan them yourself.
 

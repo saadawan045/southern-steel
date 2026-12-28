@@ -1,6 +1,18 @@
 # Timeline
 
-All versions were made on 28 December 2026. Each is tagged, and `releases/` holds the plugin as it was. Between the tags, the commits are the actual edits in order, including the mistakes and their fixes.
+Versions 1 to 4 were made on 28 December 2026, version 5 on 29 December. Each is tagged, and `releases/` holds the plugin as it was. Between the tags, the commits are the actual edits in order, including the mistakes and their fixes.
+
+## v5.0.0 - Squeals and songs
+
+![v5.0.0](docs/v5.0.0.png)
+
+- Pinch harmonics get through: about 22 dB more gain range, no more stacked cuts at 650-800 Hz, and a Squeal knob that lifts pinch harmonics only. Tuned on a real recording of pinch harmonics.
+- The pedalboard shows its direction: guitar in on the left, speakers out on the right, numbered slots, arrows, and what "before" and "after" the amp mean.
+- Matching works from an ordinary stereo song. It listens to the sides of the mix, where double-tracked guitars sit. Matches are remembered per album.
+- Album targets eased: the earlier ones were too scooped. They are still estimates until a song is loaded.
+- 16x oversampling, needed for the extra gain. Fixed a settling thump that the Doubler could replay after a switch.
+
+Projects saved with v4 keep their old knob positions but will be louder and more distorted. Pick the album again to get the new tone.
 
 ## v4.0.0 - Stage ready
 
