@@ -161,8 +161,10 @@ static int compare (int argc, char** argv)
     std::cout << c.size() << " files, average distance " << String (all / jmax (1, n), 1) << " dB, closest pair " << String (least, 1) << " dB" << std::endl; return 0;
 }
 
+int stage (int, char**);
 int main (int argc, char** argv)
 {
+    if (argc > 3 && String (argv[1]) == "--stage") return stage (argc, argv);
     ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && String (argv[1]) == "--scan") return scan (argc, argv);
     if (argc == 3 && String (argv[1]) == "--photos")
