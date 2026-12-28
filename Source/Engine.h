@@ -238,7 +238,7 @@ private:
         if (dirty) update (dirty);
         first = false; return switched;
     }
-    float fadeTo = 1;
+    float fadeTo = 1, ease = 1; int settle = 0;        // after a switch: ease the guitar in, let the units settle unheard, then fade up
     std::array<Biquad, HumHunter::slots> notch; std::array<float, HumHunter::slots> notchHz {}, notchDepth {};
     std::array<int, numB> rest {}, strikes {}; int calm = 0;
 
@@ -246,7 +246,7 @@ private:
     void fault (int b, Sig& s)
     {
         for (int c = 0; c < 2; ++c) std::fill_n (s.c[c], s.n, 0.0f);
-        resetBlock (b); duck = 0;                                  // everything after a fault fades back in
+        resetBlock (b); duck = 0; settle = (int) (sr * 0.003);                                  // everything after a fault fades back in
         if (++strikes[(size_t) b] >= 3) { rest[(size_t) b] = (int) (sr * 5); strikes[(size_t) b] = 0; }
         calm = 0; faults.fetch_add (1); lastFault = b;
     }
@@ -290,7 +290,7 @@ private:
 
     void chunk (const float* in, float* L, float* R, int n, const Params& t, unsigned long long ord, juce::dsp::Convolution* conv)
     {
-        if (smooth (t, ord, n)) { std::fill_n (L, n, 0.0f); std::fill_n (R, n, 0.0f); hum.push (in, n); return; }      // faded out: do the switch now, play on in the next slice
+        if (smooth (t, ord, n)) { std::fill_n (L, n, 0.0f); std::fill_n (R, n, 0.0f); hum.push (in, n); ease = 0; settle = (int) (sr * 0.006); return; }      // faded out: do the switch now, play on in the next slice
         if (const int f = testFault.exchange (-1); f >= 0) poison (f);
         if ((calm += n) > sr) { calm = 0; for (auto& k : strikes) k = 0; }
         int down = 0; for (auto& r : rest) if (r > 0) { r -= n; ++down; } resting = down;
@@ -305,7 +305,7 @@ private:
             env = juce::jmax (std::abs (x), env * rel);
             if (env > thr) { open = true; hold = (int) (sr * 0.012); }
             else if (env < thrLo) { if (hold > 0) --hold; else open = false; }
-            gateG += (open ? 1.0 - gateG : -gateG) * (open ? att : gr); gate[i] = (float) gateG; L[i] = (float) x;
+            gateG += (open ? 1.0 - gateG : -gateG) * (open ? att : gr); gate[i] = (float) gateG; L[i] = (float) x * ease * ease * (3 - 2 * ease); if (ease < 1) ease = juce::jmin (1.0f, ease + (float) (1 / (sr * 0.005)));
         }
         Sig s { { L, R }, n, false };
         for (int i = 0; i < numB; ++i)
@@ -315,9 +315,10 @@ private:
         }
         s.widen();
         const float og = (float) lin (p[outLvl]), step = (float) (1 / (sr * 0.004));
+        const float aim = settle > 0 ? 0.0f : fadeTo; settle = juce::jmax (0, settle - n);
         for (int i = 0; i < n; ++i)
         {
-            duck = fadeTo > duck ? juce::jmin (fadeTo, duck + step) : juce::jmax (fadeTo, duck - step);
+            duck = aim > duck ? juce::jmin (aim, duck + step) : juce::jmax (aim, duck - step);
             L[i] = ceiling ((float) dcOut[0] (L[i]) * og * duck); R[i] = ceiling ((float) dcOut[1] (R[i]) * og * duck);
         }
     }
