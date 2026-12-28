@@ -7,7 +7,11 @@ enum P {
     ampModel, gain, bass, mid, treble, pres,
     wetAmp, hotAmp, flMix, flRate, chMix,
     cabMode, mic, micPos, room, lowCut, highCut,
-    dblOn, dblMs, outLvl, numP
+    dblOn, dblMs, outLvl,
+    gateOn, ampOn, cabOn, cabModel,
+    whOn, whPitch, whMix, waOn, waPos, waRes, drOn, drDrive, drTone, drLevel,
+    flOn, fpRate, fpDepth, fpFb, fpMix, mqOn, mqAmt, chOn, chRate, dlOn, dlTime, dlFb, dlMix, rvOn, rvSize, rvMix,
+    numP
 };
 
 struct ParamInfo { const char* id; const char* name; float lo, hi, def; const char* unit; const char* choices; bool log; };
@@ -45,8 +49,8 @@ inline constexpr ParamInfo kParams[numP] = {
     {"hotAmp","Hot Amp",0,1,0,"",nullptr,false},
     {"flMix","Flanger Depth",0,1,0.5f,"",nullptr,false},
     {"flRate","Flanger Rate",0.03f,5,0.12f,"Hz",nullptr,true},
-    {"chMix","Chorus",0,1,0,"",nullptr,false},
-    {"cabMode","Cabinet",0,2,0,"","Built-in|Loaded IR|Off",false},
+    {"chMix","Chorus Mix",0,1,0.4f,"",nullptr,false},
+    {"cabMode","Cabinet Source",0,1,0,"","Built-in|Loaded IR",false},
     {"mic","Mic",0,1,0,"","Dynamic 57|Dynamic 58",false},
     {"micPos","Mic Position",0,10,3,"",nullptr,false},
     {"room","Room",0,1,0.05f,"",nullptr,false},
@@ -55,4 +59,43 @@ inline constexpr ParamInfo kParams[numP] = {
     {"dblOn","Doubler",0,1,1,"","Off|On",false},
     {"dblMs","Double Delay",5,35,17,"ms",nullptr,false},
     {"outLvl","Output",-30,18,0,"dB",nullptr,false},
+    {"gateOn","Gate On",0,1,1,"","Off|On",false},
+    {"ampOn","Amp On",0,1,1,"","Off|On",false},
+    {"cabOn","Cabinet On",0,1,1,"","Off|On",false},
+    {"cabModel","Cabinet",0,3,1,"","2x12 Combo|4x12 Solid State|4x12 Vintage|4x12 Oversized",false},
+    {"whOn","Pitch On",0,1,0,"","Off|On",false},
+    {"whPitch","Pitch Shift",-12,24,12,"st",nullptr,false},
+    {"whMix","Pitch Mix",0,1,1,"",nullptr,false},
+    {"waOn","Wah On",0,1,0,"","Off|On",false},
+    {"waPos","Wah Pedal",0,10,5,"",nullptr,false},
+    {"waRes","Wah Resonance",0,10,5,"",nullptr,false},
+    {"drOn","Drive On",0,1,0,"","Off|On",false},
+    {"drDrive","Drive",0,10,3,"",nullptr,false},
+    {"drTone","Drive Tone",0,10,5,"",nullptr,false},
+    {"drLevel","Drive Level",-12,18,4,"dB",nullptr,false},
+    {"flOn","Flanger On",0,1,0,"","Off|On",false},
+    {"fpRate","Flanger Speed",0.03f,5,0.15f,"Hz",nullptr,true},
+    {"fpDepth","Flanger Width",0,1,0.6f,"",nullptr,false},
+    {"fpFb","Flanger Regen",0,0.9f,0.4f,"",nullptr,false},
+    {"fpMix","Flanger Mix",0,1,0.4f,"",nullptr,false},
+    {"mqOn","Match On",0,1,1,"","Off|On",false},
+    {"mqAmt","Match Amount",0,1,1,"",nullptr,false},
+    {"chOn","Chorus On",0,1,0,"","Off|On",false},
+    {"chRate","Chorus Rate",0.1f,6,0.7f,"Hz",nullptr,true},
+    {"dlOn","Delay On",0,1,0,"","Off|On",false},
+    {"dlTime","Delay Time",40,900,320,"ms",nullptr,true},
+    {"dlFb","Delay Repeats",0,0.85f,0.25f,"",nullptr,false},
+    {"dlMix","Delay Mix",0,1,0.2f,"",nullptr,false},
+    {"rvOn","Reverb On",0,1,0,"","Off|On",false},
+    {"rvSize","Reverb Size",0,1,0.4f,"",nullptr,false},
+    {"rvMix","Reverb Mix",0,1,0.15f,"",nullptr,false},
 };
+
+// Movable blocks of the signal chain. An order is packed four bits per slot so the audio thread reads it in one go.
+enum B { bPitch, bWah, bDrive, bPq, bSix, bAmp, bGate, bFlanger, bCab, bMatch, bChorus, bDelay, bReverb, bDouble, numB };
+inline constexpr int kOnParam[numB] = { whOn, waOn, drOn, pqOn, mxrOn, ampOn, gateOn, flOn, cabOn, mqOn, chOn, dlOn, rvOn, dblOn };
+inline constexpr unsigned long long packOrder (const int* o) { unsigned long long v = 0; for (int i = 0; i < numB; ++i) v |= (unsigned long long) o[i] << (4 * i); return v; }
+inline constexpr int slotOf (unsigned long long v, int i) { return (int) ((v >> (4 * i)) & 15); }
+inline constexpr int kDefaultOrder[numB] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+inline constexpr int kBands = 22;                      // third octaves from 80 Hz to 10 kHz
+inline double bandHz (int i) { double f = 80; for (int k = 0; k < i; ++k) f *= 1.2599210498948732; return f; }

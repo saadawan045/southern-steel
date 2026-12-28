@@ -3,6 +3,8 @@
 #include "Params.h"
 #include <array>
 #include <cmath>
+#include <complex>
+#include <atomic>
 #include <vector>
 
 struct Biquad
@@ -108,185 +110,266 @@ struct ModDelay
     }
 };
 
+struct CabVoice { double hpF, boomF, boomG, dipF, dipG, midF, midG, p1F, p1G, p2F, p2G, nF, nG, lpF; };
+inline constexpr CabVoice kCabs[4] = {
+    { 92, 155, 4.0, 500, -1.5, 1450, -1.0, 2300, 4.0, 3600, 3.0, 5000, -4, 5000 },   // 2x12 combo
+    { 72, 125, 8.0, 430, -3.5, 1450, -3.5, 2700, 4.0, 4600, 2.0, 5700, -5, 6100 },   // 4x12 solid state
+    { 78, 115, 6.0, 400, -2.0, 1200, -1.0, 2300, 5.5, 3500, 2.0, 4700, -6, 5300 },   // 4x12 vintage
+    { 58,  95, 9.0, 380, -4.5, 1000, -3.0, 3100, 4.5, 5000, 2.5, 6400, -4, 6800 },   // 4x12 oversized
+};
+
+// Turns a wanted third-octave curve into band gains, allowing for overlap between neighbouring bands.
+inline std::array<float, kBands> solveBands (const std::array<float, kBands>& want)
+{
+    auto mag = [] (double f, double dB, double at) { Biquad b; b.peak (48000, f, dB, 4.3); const std::complex<double> z = std::polar (1.0, -juce::MathConstants<double>::twoPi * at / 48000);
+        return 20 * std::log10 (std::abs ((b.b0 + b.b1 * z + b.b2 * z * z) / (1.0 + b.a1 * z + b.a2 * z * z))); };
+    std::array<float, kBands> g = want;
+    for (int it = 0; it < 25; ++it)
+    {
+        std::array<double, kBands> r {};
+        for (int i = 0; i < kBands; ++i) for (int k = juce::jmax (0, i - 5); k < juce::jmin (kBands, i + 6); ++k) r[(size_t) i] += mag (bandHz (k), g[(size_t) k], bandHz (i));
+        for (size_t i = 0; i < kBands; ++i) g[i] = juce::jlimit (-16.0f, 16.0f, g[i] + 0.5f * (want[i] - (float) r[i]));
+    }
+    return g;
+}
+
 class Engine
 {
 public:
     static constexpr int sub = 32;
+    using Params = std::array<float, numP>;
+    std::array<std::atomic<float>, kBands> bandGain {};       // written by the message thread
+    std::vector<float> capture; std::atomic<int> capturePos { -1 };   // -1 idle, otherwise samples recorded
 
-    void prepare (double sampleRate, int)
+    void prepare (double sampleRate)
     {
         sr = sampleRate;
         const size_t order = sr < 50000 ? 3 : sr < 100000 ? 2 : 1;
-        os = std::make_unique<juce::dsp::Oversampling<float>> (2, order, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
-        os->initProcessing (sub);
+        using OS = juce::dsp::Oversampling<float>;
+        for (auto& o : os) { o = std::make_unique<OS> (2, order, OS::filterHalfBandPolyphaseIIR, true, true); o->initProcessing (sub); }
+        drOs = std::make_unique<OS> (2, 2, OS::filterHalfBandPolyphaseIIR, true, true); drOs->initProcessing (sub);
         osr = sr * (double) (1 << order);
-        flDelay.prepare ((int) (sr * 0.02) + 8); chDelay.prepare ((int) (sr * 0.03) + 8);
-        dbl.prepare ((int) (sr * 0.05) + 8);     roomD.prepare ((int) (sr * 0.06) + 8);
-        reset();
+        ampLat = juce::roundToInt (os[0]->getLatencyInSamples()); drLat = juce::roundToInt (drOs->getLatencyInSamples());
+        auto len = [this] (double s) { return (int) (sr * s) + 8; };
+        for (int c = 0; c < 2; ++c) { wetD[c].prepare (len (0.02)); flD[c].prepare (len (0.02)); chD[c].prepare (len (0.03)); rmD[c].prepare (len (0.06)); piD[c].prepare (len (0.09)); dlD[c].prepare (len (0.95)); ampBy[c].prepare (64); drBy[c].prepare (64); }
+        dbl.prepare (len (0.05));
+        capture.assign ((size_t) (sr * 10), 0.0f); capturePos = -1;
+        reverb.setSampleRate (sr); reset();
     }
     void reset()
     {
-        for (auto& b : pre) b.reset(); for (auto& b : cab) b.reset(); for (auto& b : post) b.reset();
-        for (auto& a : amps) a.reset(); dblTilt.reset(); roomLp.reset();
-        flDelay.clear(); chDelay.clear(); dbl.clear(); roomD.clear();
-        if (os) os->reset();
-        env = 0; gateG = 0; hold = 0; flFb = 0; flPh = chPh = dbPh = dbPh2 = 0; first = true;
+        for (int b = 0; b < numB; ++b) resetBlock (b);
+        env = 0; gateG = 0; hold = 0; open = false; duck = 0; first = true;
     }
-    int latency() const { return os ? juce::roundToInt (os->getLatencyInSamples()) : 0; }
+    int latency() const { return ampLat + drLat; }
 
-    // in: mono guitar. L/R: output. conv: optional cabinet impulse response.
-    void process (const float* in, float* L, float* R, int n, const std::array<float, numP>& target, juce::dsp::Convolution* conv)
+    void process (const float* in, float* L, float* R, int n, const Params& t, unsigned long long order, juce::dsp::Convolution* conv)
     {
-        const int mode = (int) target[cabMode];
-        const bool useIr = mode == 1 && conv != nullptr;
-        for (int o = 0; o < n; o += sub) front (in + o, L + o, juce::jmin (sub, n - o), target, mode == 0 || (mode == 1 && ! useIr));
-        if (useIr)
-        {
-            float* ch[] = { L };
-            juce::dsp::AudioBlock<float> b (ch, 1, (size_t) n);
-            conv->process (juce::dsp::ProcessContextReplacing<float> (b));
-        }
-        for (int o = 0; o < n; o += sub) back (L + o, R + o, juce::jmin (sub, n - o));
+        for (int o = 0; o < n; o += sub) chunk (in + o, L + o, R + o, juce::jmin (sub, n - o), t, order, conv);
     }
 
 private:
-    double sr = 48000, osr = 384000;
-    std::unique_ptr<juce::dsp::Oversampling<float>> os;
-    std::array<float, numP> p {};
-    std::array<Biquad, 9> pre; std::array<Biquad, 10> cab; std::array<Biquad, 3> post;
-    std::array<AmpPath, 3> amps;                     // main, flanged, hot
-    Biquad dblTilt, roomLp;
-    ModDelay flDelay, chDelay, dbl, roomD;
-    double env = 0, gateG = 0, flPh = 0, chPh = 0, dbPh = 0, dbPh2 = 0; float flFb = 0; int hold = 0; bool first = true, open = false;
+    struct Sig { float* c[2]; int n; bool st; int chans() const { return st ? 2 : 1; } void widen() { if (! st) std::copy_n (c[0], n, c[1]); st = true; } };
+    static constexpr double tp = juce::MathConstants<double>::twoPi;
+    double sr = 48000, osr = 384000; int ampLat = 0, drLat = 0;
+    std::unique_ptr<juce::dsp::Oversampling<float>> os[2], drOs;
+    Params p {}; unsigned long long order = 0; std::array<float, kBands> mg {};
+    std::array<Biquad, 3> pq[2]; std::array<Biquad, 6> six[2]; std::array<Biquad, 10> cab[2]; std::array<Biquad, 2> post[2]; std::array<Biquad, kBands> match[2];
+    std::array<AmpPath, 3> amps[2];                   // main, flanged, hot
+    Biquad roomLp[2], drHp[2], drLp[2], drMid[2], waBp[2], dlLp[2], dblTilt, dcOut[2];
+    ModDelay wetD[2], flD[2], chD[2], rmD[2], piD[2], dlD[2], ampBy[2], drBy[2], dbl;
+    juce::Reverb reverb;
+    double env = 0, gateG = 0, wetPh = 0, flPh = 0, chPh = 0, piPh = 0, dbPh = 0, dbPh2 = 0, dlSm = 0; int hold = 0; float duck = 0; bool first = true, open = false;
 
     static double lin (double dB) { return std::pow (10.0, dB / 20); }
+    static void adv (double& ph, double inc) { if ((ph += inc) >= 1) ph -= 1; }
 
-    void smooth (const std::array<float, numP>& t, int n)
+    void resetBlock (int b)
     {
-        const float k = first ? 1.0f : (float) (1 - std::exp (-n / (sr * 0.015)));
-        bool dirty = first;
-        for (int i = 0; i < numP; ++i)
+        auto clr = [] (auto& a) { for (auto& x : a) x.reset(); };
+        for (int c = 0; c < 2; ++c) switch (b)
         {
-            const float d = t[(size_t) i] - p[(size_t) i];
-            if (d == 0) continue;
-            const float range = kParams[i].hi - kParams[i].lo;
-            p[(size_t) i] = (kParams[i].choices || std::abs (d) < range * 1e-5f) ? t[(size_t) i] : p[(size_t) i] + k * d;
-            dirty = true;
+            case bPitch: piD[c].clear(); break;       case bWah: waBp[c].reset(); break;
+            case bDrive: drHp[c].reset(); drLp[c].reset(); drMid[c].reset(); drBy[c].clear(); if (drOs) drOs->reset(); break;
+            case bPq: clr (pq[c]); break;             case bSix: clr (six[c]); break;
+            case bAmp: for (auto& a : amps[c]) a.reset(); wetD[c].clear(); ampBy[c].clear(); if (os[c]) os[c]->reset(); break;
+            case bFlanger: flD[c].clear(); break;     case bCab: clr (cab[c]); clr (post[c]); rmD[c].clear(); roomLp[c].reset(); break;
+            case bMatch: clr (match[c]); break;       case bChorus: chD[c].clear(); break;
+            case bDelay: dlD[c].clear(); dlLp[c].reset(); break;
+            case bReverb: reverb.reset(); break;      case bDouble: dbl.clear(); dblTilt.reset(); dcOut[c].reset(); break;
+            default: break;
         }
+    }
+
+    void smooth (const Params& t, unsigned long long ord, int n)
+    {
+        bool change = ord != order;
+        for (size_t i = 0; i < numP; ++i) change = change || (kParams[i].choices && i != inChan && t[i] != p[i]);
+        if (first || (change && duck <= 0))           // switches only flip while the output is faded out
+        {
+            for (size_t i = 0; i < numP; ++i) if (kParams[i].choices) p[i] = t[i];
+            if (! first) for (int b = 0; b < numB; ++b) resetBlock (b);
+            order = ord; change = false;
+            for (size_t i = 0; i < numP; ++i) p[i] = t[i];
+            update (true);
+        }
+        fadeTo = change ? 0.0f : 1.0f;
+        const float k = first ? 1.0f : (float) (1 - std::exp (-n / (sr * 0.015))); bool dirty = false, dirtyM = false;
+        for (size_t i = 0; i < numP; ++i)
+        {
+            const float d = t[i] - p[i]; if (d == 0 || kParams[i].choices) continue;
+            p[i] = std::abs (d) < (kParams[i].hi - kParams[i].lo) * 1e-5f ? t[i] : p[i] + k * d; dirty = true; dirtyM = dirtyM || i == mqAmt;
+        }
+        for (size_t i = 0; i < kBands; ++i) { const float w = bandGain[i].load (std::memory_order_relaxed), d = w - mg[i]; if (d != 0) { mg[i] = std::abs (d) < 1e-3f ? w : mg[i] + k * d; dirtyM = true; } }
+        if (dirty || dirtyM) update (dirtyM);
         first = false;
-        if (dirty) update();
     }
+    float fadeTo = 1;
 
-    void update()
+    void update (bool doMatch)
     {
-        const auto* q = p.data();
-        const float pq = q[pqOn], mx = q[mxrOn];
-        pre[0].peak (sr, q[pqLoF],  q[pqLoG]  * pq, q[pqLoQ]);
-        pre[1].peak (sr, q[pqMidF], q[pqMidG] * pq, q[pqMidQ]);
-        pre[2].peak (sr, q[pqHiF],  q[pqHiG]  * pq, q[pqHiQ]);
-        const double f6[] = { 100, 200, 400, 800, 1600, 3200 };
-        for (int i = 0; i < 6; ++i) pre[(size_t) (3 + i)].peak (sr, f6[i], q[m100 + i] * mx, 1.1);
-
-        const auto& v = kVoices[juce::jlimit (0, 4, (int) q[ampModel])];
-        amps[0].set (osr, v, q, 0, 0);
-        amps[1].set (osr, v, q, -3, -2);
-        amps[2].set (osr, v, q, 8, 3);
-
-        const double pos = q[micPos]; const bool m58 = q[mic] > 0.5f;
-        cab[0].hp   (sr, 72, 0.9);
-        cab[1].peak (sr, 125, 8.0, 0.75);
-        cab[2].peak (sr, 430, -3.5, 0.9);
-        cab[3].peak (sr, 1450, -3.5, 0.7);
-        cab[4].peak (sr, 2700, 4.0, 1.0);
-        cab[5].peak (sr, m58 ? 3900 : 4600, m58 ? 0.5 : 2.0, 2.0);
-        cab[6].peak (sr, 5700, -5, 3.5);
-        cab[7].shelf (sr, 2800, -1 - pos * 0.8, true);
-        cab[8].lp   (sr, m58 ? 5600 : 6100, 0.95);
-        cab[9].lp   (sr, m58 ? 6800 : 7600, 0.6);
-        post[0].hp (sr, q[lowCut], 0.707);
-        post[1].lp (sr, q[highCut], 0.707);
-        post[2].hp (sr, 20, 0.707);
+        const auto* q = p.data(); const auto& v = kVoices[juce::jlimit (0, 4, (int) q[ampModel])]; const auto& cv = kCabs[juce::jlimit (0, 3, (int) q[cabModel])];
+        const double f6[] = { 100, 200, 400, 800, 1600, 3200 }, pos = q[micPos]; const bool m58 = q[mic] > 0.5f;
+        for (int c = 0; c < 2; ++c)
+        {
+            pq[c][0].peak (sr, q[pqLoF], q[pqLoG], q[pqLoQ]); pq[c][1].peak (sr, q[pqMidF], q[pqMidG], q[pqMidQ]); pq[c][2].peak (sr, q[pqHiF], q[pqHiG], q[pqHiQ]);
+            for (int i = 0; i < 6; ++i) six[c][(size_t) i].peak (sr, f6[i], q[m100 + i], 1.1);
+            amps[c][0].set (osr, v, q, 0, 0); amps[c][1].set (osr, v, q, -3, -2); amps[c][2].set (osr, v, q, 8, 3);
+            auto& k = cab[c];
+            k[0].hp (sr, cv.hpF, 0.9); k[1].peak (sr, cv.boomF, cv.boomG, 0.75); k[2].peak (sr, cv.dipF, cv.dipG, 0.9); k[3].peak (sr, cv.midF, cv.midG, 0.7); k[4].peak (sr, cv.p1F, cv.p1G, 1.0);
+            k[5].peak (sr, cv.p2F * (m58 ? 0.86 : 1), cv.p2G - (m58 ? 1.5 : 0), 2.0); k[6].peak (sr, cv.nF, cv.nG, 3.5); k[7].shelf (sr, 2800, -1 - pos * 0.8, true);
+            k[8].lp (sr, cv.lpF * (m58 ? 0.92 : 1), 0.95); k[9].lp (sr, cv.lpF * (m58 ? 1.12 : 1.25), 0.6);
+            post[c][0].hp (sr, q[lowCut], 0.707); post[c][1].lp (sr, q[highCut], 0.707);
+            roomLp[c].lp (sr, 3500, 0.6); dcOut[c].hp (sr, 20, 0.707); dlLp[c].lp (sr, 3200, 0.6);
+            drHp[c].hp (sr * 4, 420, 0.5); drLp[c].lp (sr * 4, 1200 * std::pow (2.0, q[drTone] * 0.28), 0.6); drMid[c].peak (sr * 4, 750, 4, 0.7);
+            waBp[c].peak (sr, 380 * std::pow (2.0, q[waPos] * 0.255), 10 + q[waRes] * 0.9, 1.6 + q[waRes] * 0.35);
+            if (doMatch) for (int i = 0; i < kBands; ++i) match[c][(size_t) i].peak (sr, bandHz (i), mg[(size_t) i] * q[mqAmt], 4.3);
+        }
         dblTilt.shelf (sr, 2200, -1.0, true);
-        roomLp.lp (sr, 3500, 0.6);
+        juce::Reverb::Parameters r; r.roomSize = 0.3f + 0.6f * q[rvSize]; r.damping = 0.45f; r.wetLevel = 0.33f * q[rvMix]; r.dryLevel = 0.5f; r.width = 1; reverb.setParameters (r);
     }
 
-    void front (const float* in, float* out, int n, const std::array<float, numP>& t, bool builtInCab)
+    void chunk (const float* in, float* L, float* R, int n, const Params& t, unsigned long long ord, juce::dsp::Convolution* conv)
     {
-        smooth (t, n);
-        float a[sub], b[sub], gate[sub];
-        const double ig = lin (p[inTrim]), push = lin (p[mxrLvl] * p[mxrOn]);
-        const double thr = lin (p[gateThr]), thrLo = thr * 0.6;
+        smooth (t, ord, n);
+        float gate[sub]; const double ig = lin (p[inTrim]), thr = lin (p[gateThr]), thrLo = thr * 0.6;
         const double rel = std::exp (-1 / (sr * 0.008)), att = 1 - std::exp (-1 / (sr * 0.0008)), gr = 1 - std::exp (-1 / (sr * 0.001 * p[gateRel] * 0.4));
-        for (int i = 0; i < n; ++i)
+        for (int i = 0; i < n; ++i)                   // the gate always listens to the clean guitar, wherever it acts
         {
             const double x = std::isfinite (in[i]) ? in[i] * ig : 0.0;
             env = juce::jmax (std::abs (x), env * rel);
-            if (env > thr)        { open = true; hold = (int) (sr * 0.012); }
+            if (env > thr) { open = true; hold = (int) (sr * 0.012); }
             else if (env < thrLo) { if (hold > 0) --hold; else open = false; }
-            gateG += (open ? 1.0 - gateG : -gateG) * (open ? att : gr);
-            gate[i] = (float) gateG;
-            double y = x;
-            for (auto& f : pre) y = f (y);
-            a[i] = b[i] = (float) (y * push);
+            gateG += (open ? 1.0 - gateG : -gateG) * (open ? att : gr); gate[i] = (float) gateG; L[i] = (float) x;
         }
-        float* ch[] = { a, b };
-        juce::dsp::AudioBlock<float> blk (ch, 2, (size_t) n);
-        auto up = os->processSamplesUp (blk);
-        float* u0 = up.getChannelPointer (0); float* u1 = up.getChannelPointer (1);
-        const float wet = p[wetAmp], hot = p[hotAmp];
-        const double norm = 1.0 / (1 + 0.6 * wet + 0.7 * hot);
-        const bool doWet = wet > 0.001f, doHot = hot > 0.001f;
-        for (size_t i = 0; i < up.getNumSamples(); ++i)
-        {
-            const double x = u0[i];
-            double d = amps[0] (x);
-            if (doHot) d += hot * amps[2] (x);
-            u0[i] = (float) (d * norm);
-            u1[i] = doWet ? (float) (amps[1] (x) * wet * norm) : 0.0f;
-        }
-        os->processSamplesDown (blk);
-
-        const double flInc = p[flRate] / sr;
+        Sig s { { L, R }, n, false };
+        for (int i = 0; i < numB; ++i) run (slotOf (order, i), s, gate, conv);
+        s.widen();
+        const float og = (float) lin (p[outLvl]), step = (float) (1 / (sr * 0.004));
         for (int i = 0; i < n; ++i)
         {
-            const float lfo = 0.5f + 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * flPh);
-            if ((flPh += flInc) >= 1) flPh -= 1;
-            const float dl = flDelay.read ((0.0006 + 0.0052 * lfo * lfo) * sr);
-            flDelay.push (b[i] + 0.45f * dl);
-            const float m = p[flMix];
-            double s = (a[i] + (b[i] + m * dl) / (1 + 0.5f * m)) * gate[i];
-            if (builtInCab) for (auto& f : cab) s = f (s);
-            out[i] = (float) s;
+            duck = juce::jlimit (0.0f, 1.0f, duck + (fadeTo > duck ? step : -step)); if (fadeTo >= 1 && duck > 1 - step) duck = 1;
+            L[i] = (float) dcOut[0] (L[i]) * og * duck; R[i] = (float) dcOut[1] (R[i]) * og * duck;
         }
     }
 
-    void back (float* L, float* R, int n)
+    void run (int b, Sig& s, const float* gate, juce::dsp::Convolution* conv)
     {
-        const float rm = p[room], cm = p[chMix], dOn = p[dblOn];
-        const float og = (float) lin (p[outLvl]);
-        for (int i = 0; i < n; ++i)
+        const bool on = p[(size_t) kOnParam[b]] > 0.5f; const int n = s.n;
+        if (! on)
         {
-            float s = (float) post[2] (post[1] (post[0] (L[i])));
-            const float refl = 0.5f * roomD.read (0.0067 * sr) - 0.38f * roomD.read (0.0113 * sr) + 0.3f * roomD.read (0.0191 * sr)
-                             + 0.24f * roomD.read (0.0297 * sr) - 0.18f * roomD.read (0.0433 * sr);
-            roomD.push (s);
-            s += rm * (float) roomLp (refl);
-
-            const double tp = juce::MathConstants<double>::twoPi;
-            const float cd = chDelay.read ((0.0085 + 0.0022 * std::sin (tp * chPh)) * sr);
-            if ((chPh += 0.7 / sr) >= 1) chPh -= 1;
-            chDelay.push (s);
-
-            // Stands in for a second take: two slow, unrelated drifts so it never settles into a fixed comb.
-            const double drift = 0.0011 * std::sin (tp * dbPh) + 0.0007 * std::sin (tp * dbPh2);
-            if ((dbPh += 0.31 / sr) >= 1) dbPh -= 1;
-            if ((dbPh2 += 0.83 / sr) >= 1) dbPh2 -= 1;
-            const float second = (float) dblTilt (dbl.read ((0.001 * p[dblMs] + drift) * sr));
-            dbl.push (s);
-
-            const float r = dOn > 0.5f ? second : s;
-            L[i] = og * (s + cm * 0.7f * cd);
-            R[i] = og * (r - cm * 0.7f * cd);
+            // Oversampled blocks keep their delay when off, so the reported latency stays true.
+            if (b == bAmp || b == bDrive) for (int c = 0; c < s.chans(); ++c) { auto& d = b == bAmp ? ampBy[c] : drBy[c]; const int lat = b == bAmp ? ampLat : drLat; if (lat > 0) for (int i = 0; i < n; ++i) { d.push (s.c[c][i]); s.c[c][i] = d.read (lat + 1); } }
+            if (b == bMatch) record (s);
+            return;
         }
+        auto filt = [&] (auto& bank, double g) { for (int c = 0; c < s.chans(); ++c) for (int i = 0; i < n; ++i) { double y = s.c[c][i]; for (auto& f : bank[c]) y = f (y); s.c[c][i] = (float) (y * g); } };
+        switch (b)
+        {
+            case bPitch:
+            {
+                const double ratio = std::pow (2.0, p[whPitch] / 12), w = sr * 0.045, inc = (1 - ratio) / w; const float m = p[whMix]; double ph = piPh;
+                for (int c = 0; c < s.chans(); ++c) { ph = piPh; for (int i = 0; i < n; ++i)
+                {
+                    piD[c].push (s.c[c][i]); ph += inc; ph -= std::floor (ph); const double p2 = ph >= 0.5 ? ph - 0.5 : ph + 0.5;
+                    const float g1 = (float) (0.5 - 0.5 * std::cos (tp * ph)); const float y = g1 * piD[c].read (2 + ph * w) + (1 - g1) * piD[c].read (2 + p2 * w);
+                    s.c[c][i] += m * (y - s.c[c][i]);
+                } }
+                piPh = ph; break;
+            }
+            case bWah: for (int c = 0; c < s.chans(); ++c) for (int i = 0; i < n; ++i) s.c[c][i] = 0.42f * (float) waBp[c] (s.c[c][i]); break;
+            case bDrive:
+            {
+                const double g = lin (6 + p[drDrive] * 3.6), lv = lin (p[drLevel]) * 0.5; s.st ? void() : (void) std::copy_n (s.c[0], n, s.c[1]);
+                juce::dsp::AudioBlock<float> blk (s.c, 2, (size_t) n); auto up = drOs->processSamplesUp (blk);
+                for (int c = 0; c < s.chans(); ++c) { float* u = up.getChannelPointer ((size_t) c); for (size_t i = 0; i < up.getNumSamples(); ++i) { const double x = u[i]; u[i] = (float) (lv * drLp[c] (drMid[c] (AmpPath::soft (g * drHp[c] (x)) + 0.7 * x))); } }
+                drOs->processSamplesDown (blk); break;
+            }
+            case bPq: filt (pq, 1.0); break;
+            case bSix: filt (six, lin (p[mxrLvl])); break;
+            case bAmp: amp (s); break;
+            case bGate: for (int c = 0; c < s.chans(); ++c) for (int i = 0; i < n; ++i) s.c[c][i] *= gate[i]; break;
+            case bFlanger:
+            {
+                double ph = flPh; const float fb = p[fpFb], m = p[fpMix];
+                for (int c = 0; c < s.chans(); ++c) { ph = flPh; for (int i = 0; i < n; ++i)
+                { const double l = 0.5 + 0.5 * std::sin (tp * ph); adv (ph, p[fpRate] / sr); const float d = flD[c].read ((0.0005 + 0.0075 * p[fpDepth] * l * l) * sr); flD[c].push (s.c[c][i] + fb * d); s.c[c][i] = (s.c[c][i] + m * d) / (1 + 0.5f * m); } }
+                flPh = ph; break;
+            }
+            case bCab:
+            {
+                if (p[cabMode] > 0.5f && conv != nullptr) { if (! s.st) std::copy_n (s.c[0], n, s.c[1]); juce::dsp::AudioBlock<float> blk (s.c, 2, (size_t) n); conv->process (juce::dsp::ProcessContextReplacing<float> (blk)); }
+                else filt (cab, 1.0);
+                filt (post, 1.0);
+                for (int c = 0; c < s.chans(); ++c) for (int i = 0; i < n; ++i)
+                {
+                    auto& d = rmD[c]; const float r = 0.5f * d.read (0.0067 * sr) - 0.38f * d.read (0.0113 * sr) + 0.3f * d.read (0.0191 * sr) + 0.24f * d.read (0.0297 * sr) - 0.18f * d.read (0.0433 * sr);
+                    d.push (s.c[c][i]); s.c[c][i] += p[room] * (float) roomLp[c] (r);
+                }
+                break;
+            }
+            case bMatch: record (s); filt (match, 1.0); break;
+            case bChorus:
+            {
+                s.widen(); const float m = 0.7f * p[chMix];
+                for (int i = 0; i < n; ++i) { const double l = std::sin (tp * chPh); adv (chPh, p[chRate] / sr); const float a = chD[0].read ((0.0085 + 0.0022 * l) * sr), bb = chD[1].read ((0.0085 - 0.0022 * l) * sr); chD[0].push (s.c[0][i]); chD[1].push (s.c[1][i]); s.c[0][i] = (s.c[0][i] + m * a) / (1 + 0.5f * m); s.c[1][i] = (s.c[1][i] + m * bb) / (1 + 0.5f * m); }
+                break;
+            }
+            case bDelay:
+            {
+                double d0 = dlSm; const double target = p[dlTime] * 0.001 * sr; if (d0 <= 0) d0 = target;
+                for (int c = 0; c < s.chans(); ++c) { double d = d0; for (int i = 0; i < n; ++i) { d += (target - d) * 0.0003; const float y = dlD[c].read (d); dlD[c].push ((float) dlLp[c] (s.c[c][i] + p[dlFb] * y)); s.c[c][i] += p[dlMix] * y; } dlSm = d; }
+                break;
+            }
+            case bReverb: s.widen(); reverb.processStereo (s.c[0], s.c[1], n); break;
+            case bDouble:
+            {
+                s.widen();                            // stands in for a second take: two unrelated drifts, so it never settles into a fixed comb
+                for (int i = 0; i < n; ++i) { const double dr = 0.0011 * std::sin (tp * dbPh) + 0.0007 * std::sin (tp * dbPh2); adv (dbPh, 0.31 / sr); adv (dbPh2, 0.83 / sr); const float y = (float) dblTilt (dbl.read ((0.001 * p[dblMs] + dr) * sr)); dbl.push (s.c[1][i]); s.c[1][i] = y; }
+                break;
+            }
+            default: break;
+        }
+    }
+
+    void record (const Sig& s)
+    {
+        int at = capturePos.load(); if (at < 0 || at >= (int) capture.size()) return;
+        for (int i = 0; i < s.n && at < (int) capture.size(); ++i) if (gateG > 0.5) capture[(size_t) at++] = s.c[0][i];   // only counts while you play
+        capturePos = at;
+    }
+
+    void amp (Sig& s)
+    {
+        const float wet = p[wetAmp], hot = p[hotAmp]; const double norm = 1.0 / (1 + 0.6 * wet + 0.7 * hot); const bool doWet = wet > 0.001f, doHot = hot > 0.001f; double ph = wetPh;
+        for (int c = 0; c < s.chans(); ++c)
+        {
+            float a[sub], b[sub]; std::copy_n (s.c[c], s.n, a); std::copy_n (s.c[c], s.n, b); float* ch[] = { a, b };
+            juce::dsp::AudioBlock<float> blk (ch, 2, (size_t) s.n); auto up = os[c]->processSamplesUp (blk); float* u0 = up.getChannelPointer (0); float* u1 = up.getChannelPointer (1);
+            for (size_t i = 0; i < up.getNumSamples(); ++i) { const double x = u0[i]; double d = amps[c][0] (x); if (doHot) d += hot * amps[c][2] (x); u0[i] = (float) (d * norm); u1[i] = doWet ? (float) (amps[c][1] (x) * wet * norm) : 0.0f; }
+            os[c]->processSamplesDown (blk); ph = wetPh;
+            for (int i = 0; i < s.n; ++i) { const float l = 0.5f + 0.5f * (float) std::sin (tp * ph); adv (ph, p[flRate] / sr); const float d = wetD[c].read ((0.0006 + 0.0052 * l * l) * sr); wetD[c].push (b[i] + 0.45f * d); s.c[c][i] = a[i] + (b[i] + p[flMix] * d) / (1 + 0.5f * p[flMix]); }
+        }
+        wetPh = ph;
     }
 };
