@@ -1,4 +1,5 @@
 #include "Plugin.h"
+#include <map>
 using namespace juce;
 
 namespace
@@ -7,8 +8,13 @@ const Colour kBlack (0xff151413), kPaper (0xffe9e2cf), kMarker (0xffb3231c), kSt
 
 Font face (std::initializer_list<const char*> names, float h, int style = Font::plain)
 {
-    static const StringArray have = Font::findAllTypefaceNames();
-    for (auto* n : names) if (have.contains (n)) return Font (FontOptions (n, h, style));
+    // Ask for each face by name and see what comes back. Listing every installed font can take seconds.
+    static std::map<String, bool> known;
+    for (auto* n : names)
+    {
+        auto it = known.find (n); if (it == known.end()) { const auto t = Font (FontOptions (n, h, Font::plain)).getTypefacePtr(); it = known.emplace (n, t != nullptr && t->getName().equalsIgnoreCase (n)).first; }
+        if (it->second) return Font (FontOptions (n, h, style));
+    }
     return Font (FontOptions (h, style));
 }
 Font silk (float h)   { return face ({ "Franklin Gothic Medium", "Arial Narrow", "Arial" }, h); }           // printed panel lettering
