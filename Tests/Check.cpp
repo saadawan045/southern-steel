@@ -153,10 +153,19 @@ static int distinct (char** argv)
     std::cout << "average distance between albums " << String (all / n, 1) << " dB; closest pair " << pair << " " << String (least, 1) << " dB" << std::endl; return 0;
 }
 
+// --compare a.wav b.wav ... : the same distance score for finished audio files
+static int compare (int argc, char** argv)
+{
+    std::vector<Curve> c; double all = 0, least = 99; int n = 0; for (int a = 2; a < argc; ++a) { double sr = 0; auto b = readWav (File (String::fromUTF8 (argv[a])), sr); c.push_back (balance (b, sr)); }
+    for (size_t i = 0; i < c.size(); ++i) for (size_t k = i + 1; k < c.size(); ++k) { const double d = apart (c[i], c[k]); all += d; ++n; least = jmin (least, d); }
+    std::cout << c.size() << " files, average distance " << String (all / jmax (1, n), 1) << " dB, closest pair " << String (least, 1) << " dB" << std::endl; return 0;
+}
+
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && String (argv[1]) == "--scan") return scan (argc, argv);
+    if (argc > 3 && String (argv[1]) == "--compare") return compare (argc, argv);
     if (argc == 7 && String (argv[1]) == "--calibrate") return calibrate (argv);
     if (argc == 4 && String (argv[1]) == "--distinct") return distinct (argv);
     if (argc > 2 && String (argv[1]) == "--di") return di (argc, argv);
