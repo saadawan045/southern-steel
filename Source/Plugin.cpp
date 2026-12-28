@@ -180,8 +180,9 @@ struct SteelEditor : AudioProcessorEditor, private Timer
         reset.onClick = [this] { proc.applyPreset (proc.album()); };
         ir.onClick = [this]
         {
+            SafePointer<SteelEditor> self (this);
             chooser = std::make_unique<FileChooser> ("Choose a cabinet impulse response", File(), "*.wav;*.aif;*.aiff;*.flac");
-            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe = SafePointer<SteelEditor> (this)] (const FileChooser& c)
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe = self] (const FileChooser& c)
             {
                 if (safe == nullptr || c.getResult() == File()) return;
                 if (safe->proc.loadIr (c.getResult())) { auto* q = safe->proc.state.getParameter ("cabMode"); q->setValueNotifyingHost (q->convertTo0to1 (1)); }
