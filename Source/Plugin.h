@@ -1,9 +1,9 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
-#include "Engine.h"
+#include "Match.h"
 #include "Presets.h"
 
-class SteelProcessor : public juce::AudioProcessor
+class SteelProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     SteelProcessor();
@@ -17,7 +17,7 @@ public:
     const juce::String getName() const override { return "Southern Steel"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.2; }
+    double getTailLengthSeconds() const override { return 3.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -27,15 +27,36 @@ public:
     void setStateInformation (const void*, int) override;
 
     void applyPreset (int);
-    int album() const { return (int) state.state.getProperty ("album", 4); }
+    int album() const { return juce::jlimit (0, (int) presets().size() - 1, (int) state.state.getProperty ("album", 4)); }
     bool loadIr (const juce::File&);
     juce::String irName() const { return juce::File (state.state.getProperty ("ir", "").toString()).getFileNameWithoutExtension(); }
 
+    int blockAt (int slot) const { return slotOf (order.load(), slot); }
+    void moveBlock (int from, int to);
+
+    // Record matching: load a clip, play for ten seconds, and the curve is fitted.
+    bool loadReference (const juce::File&);
+    void startLearning();
+    void cancelLearning() { stopTimer(); engine.capturePos = -1; learning = false; }
+    bool finishLearning();
+    void useAlbumCurve();
+    bool hasReference() const { return refReady; }
+    bool isLearning() const { return learning; }
+    float learnProgress() const { return engine.capture.empty() ? 0.0f : juce::jlimit (0.0f, 1.0f, (float) engine.capturePos.load() / (float) engine.capture.size()); }
+    juce::String matchName() const { return state.state.getProperty ("matchName", "").toString(); }
+    juce::String refName; Curve curve {};
+    void setCurve (const Curve&);
+
     juce::AudioProcessorValueTreeState state;
     std::atomic<float> inPeak { 0 }, outPeak { 0 };
+    Engine engine;
 private:
+    void timerCallback() override { if (engine.capturePos.load() >= (int) engine.capture.size()) finishLearning(); }
+    void setOrder (unsigned long long);
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     std::array<std::atomic<float>*, numP> raw {};
-    Engine engine; juce::dsp::Convolution conv; std::atomic<bool> irReady { false };
-    std::vector<float> mono, l, r; int maxBlock = 512;
+    std::atomic<unsigned long long> order { packOrder (kDefaultOrder) };
+    juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 256 } }; std::atomic<bool> irReady { false };
+    Curve ref {}; bool refReady = false, learning = false;
+    std::vector<float> mono, l, r; int maxBlock = 512; double rate = 48000;
 };

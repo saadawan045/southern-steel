@@ -10,7 +10,7 @@ juce_add_plugin(SouthernSteel
     COMPANY_NAME "Homebrew Audio" PLUGIN_MANUFACTURER_CODE Hmbw PLUGIN_CODE Sst1
     FORMATS VST3 PRODUCT_NAME "Southern Steel"
     VST3_CATEGORIES Fx Distortion COPY_PLUGIN_AFTER_BUILD FALSE)
-target_sources(SouthernSteel PRIVATE Source/Plugin.cpp)
+target_sources(SouthernSteel PRIVATE Source/Plugin.cpp Source/Editor.cpp)
 target_compile_definitions(SouthernSteel PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_PLUGINHOST_VST3=1)
 target_link_libraries(SouthernSteel PRIVATE juce::juce_audio_utils juce::juce_dsp
