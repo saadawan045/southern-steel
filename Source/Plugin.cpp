@@ -247,6 +247,7 @@ struct SteelEditor : AudioProcessorEditor, private Timer
         g.setColour (col::dim); g.setFont (FontOptions (12.0f)); g.drawText (t, 922, y - 2, 30, 14, Justification::centredLeft);
         g.setColour (col::line); g.fillRect (954, y, 112, 9);
         g.setColour (dB > -1 ? Colours::red : col::hot); g.fillRect (954.0f, (float) y, 112 * jlimit (0.0f, 1.0f, (dB + 60) / 60), 9.0f);
+        if (t[0] == 'I') { g.setColour (col::text); g.fillRect (954 + 112 * 52 / 60, y - 2, 2, 13); }   // aim for -8 dB peaks
     }
     SteelProcessor& proc; Look look; ComboBox albums; TextButton prev { "<" }, next { ">" }, reset { "Reset tone" }, ir { "Load cab IR..." };
     OwnedArray<Control> controls; std::vector<Panel> panels; std::unique_ptr<FileChooser> chooser;

@@ -60,29 +60,30 @@ inline constexpr Voice kVoices[5] = {
 
 struct AmpPath
 {
-    Biquad tightF, pre, l1, dc, l2, dc2, lo, mi, hi, prs;
+    Biquad tightF, pre, bright, l1, dc, l2, dc2, lo, mi, hi, prs;
     double g1 = 1, g2 = 1, bias = 0, biasOut = 0, hard = 1, power = 1;
 
     static inline double soft (double x) { return x / std::sqrt (1 + x * x); }
     static inline double knee (double x) { const double s = x * x; return x / std::sqrt (std::sqrt (1 + s * s)); }
 
-    void reset() { for (auto* b : { &tightF, &pre, &l1, &dc, &l2, &dc2, &lo, &mi, &hi, &prs }) b->reset(); }
+    void reset() { for (auto* b : { &tightF, &pre, &bright, &l1, &dc, &l2, &dc2, &lo, &mi, &hi, &prs }) b->reset(); }
     void set (double sr, const Voice& v, const float* p, double extraDb, double extraBass)
     {
         const double dB = v.gLo + (v.gHi - v.gLo) * p[gain] / 10.0 + extraDb;
         g1 = std::pow (10.0, dB * 0.55 / 20); g2 = std::pow (10.0, dB * 0.45 / 20);
         bias = v.bias; biasOut = soft (bias); hard = v.hard; power = v.power;
         tightF.hp (sr, v.tight, 0.6);      pre.peak (sr, v.preF, v.preDb, 0.6);
+        bright.shelf (sr, 1500, 6, true);   // bright input stage; real pickups are much darker than the test guitar
         l1.lp (sr, v.lp1, 0.6);            dc.hp (sr, 35, 0.707);
         l2.lp (sr, v.lp2, 0.6);            dc2.hp (sr, 25, 0.707);
-        lo.shelf (sr, v.bassF * 1.6, 7.5 + (p[bass] - 5) * 2.2 + extraBass, false);
+        lo.shelf (sr, v.bassF * 1.6, 4.5 + (p[bass] - 5) * 2.2 + extraBass, false);
         mi.peak (sr, v.midF, (p[mid] - 5) * 2.8, 0.65);
-        hi.shelf (sr, v.trebF, (p[treble] - 5) * 1.5 - 1.5, true);
+        hi.shelf (sr, v.trebF, (p[treble] - 5) * 1.8 + 2.0, true);
         prs.peak (sr, 4200, (p[pres] - 5) * 1.1, 0.8);
     }
     inline double operator() (double x)
     {
-        x = pre (tightF (x)) * g1;
+        x = bright (pre (tightF (x))) * g1;
         x = l1 (dc (soft (x + bias) - biasOut)) * g2;
         x = l2 (hard * knee (x) + (1 - hard) * soft (x));
         x = prs (hi (mi (lo (x))));
@@ -196,7 +197,7 @@ private:
         cab[1].peak (sr, 125, 8.0, 0.75);
         cab[2].peak (sr, 430, -3.5, 0.9);
         cab[3].peak (sr, 1450, -3.5, 0.7);
-        cab[4].peak (sr, 2600, 2.5, 1.2);
+        cab[4].peak (sr, 2700, 4.0, 1.0);
         cab[5].peak (sr, m58 ? 3900 : 4600, m58 ? 0.5 : 2.0, 2.0);
         cab[6].peak (sr, 5700, -5, 3.5);
         cab[7].shelf (sr, 2800, -1 - pos * 0.8, true);
