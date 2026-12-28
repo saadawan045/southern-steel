@@ -35,8 +35,13 @@ public:
     int blockAt (int slot) const { return slotOf (order.load(), slot); }
     void moveBlock (int from, int to);
 
-    // Record matching: load a clip, play for ten seconds, and the curve is fitted.
+    // Record matching. A song or clip is matched at once from typical playing, and "learning" refines it with your own.
+    // A match is remembered for its album on this computer, so picking that album brings it back.
     bool loadReference (const juce::File&);
+    void matchTo (const SongBalance&, const juce::String& name);
+    static juce::File& libraryFile();
+    bool albumHasMatch (int) const;
+    void forgetMatch();
     void startLearning();
     void cancelLearning() { stopTimer(); engine.capturePos = -1; learning = false; }
     bool finishLearning();
@@ -56,6 +61,9 @@ private:
     void hunt() { engine.hum.analyse (raw[gateThr]->load(), raw[humMode]->load() > 1.5f); }
     void timerCallback() override { if (engine.capturePos.load() >= (int) engine.capture.size()) finishLearning(); }
     void setOrder (unsigned long long);
+    void useFactoryCurve();
+    void keepMatch (const Curve&, const juce::String&);
+    juce::ValueTree library; void loadLibrary();
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     std::array<std::atomic<float>*, numP> raw {};
     std::atomic<unsigned long long> order { packOrder (kDefaultOrder) };

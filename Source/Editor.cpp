@@ -93,13 +93,13 @@ const Paint& info (int b)
         { "pitch", "PITCH PEDAL", pedal, 0xffa3201b, 0xfff4ecda, ribbed, 0xff1b1a19, { whPitch, whMix }, { "SHIFT", "MIX" }, "Automate Shift in REAPER for dive-bombs and octave squeals." },
         { "wah", "WAH", pedal, 0xff2b2a28, 0xffe9e2cf, ribbed, 0xff1b1a19, { waPos, waRes }, { "TREADLE", "Q" }, "Automate Treadle, or map it to a MIDI expression pedal in REAPER." },
         { "drive", "OVERDRIVE", pedal, 0xff4f7d3d, 0xff15190f, ribbed, 0xff24221f, { drDrive, drTone, drLevel }, { "DRIVE", "TONE", "LEVEL" }, "Low drive with high level in front of the amp tightens palm mutes." },
-        { "para eq", "PARAMETRIC EQ", rack, 0xff1c1c1c, 0xffece6d6, pointer, 0xff8f2a22, { pqLoF, pqLoG, pqLoQ, pqMidF, pqMidG, pqMidQ, pqHiF, pqHiG, pqHiQ }, { "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH" }, "Before the amp it changes how it distorts. After the amp it shapes the tone." },
+        { "eq", "PARAMETRIC EQ", rack, 0xff1c1c1c, 0xffece6d6, pointer, 0xff8f2a22, { pqLoF, pqLoG, pqLoQ, pqMidF, pqMidG, pqMidQ, pqHiF, pqHiG, pqHiQ }, { "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH" }, "Before the amp it changes how it distorts. After the amp it shapes the tone." },
         { "6 band", "SIX BAND EQ", pedal, 0xff2f5a94, 0xfff1ecdd, ribbed, 0, { m100, m200, m400, m800, m1k6, m3k2, mxrLvl }, { "100", "200", "400", "800", "1.6K", "3.2K", "VOL" }, "Boosting into the amp adds gain at that frequency." },
-        { "amp", "", ampK, 0, 0, skirted, 0, { gain, bass, mid, treble, pres, ampModel, hotAmp, wetAmp, flMix, flRate }, { "GAIN", "BASS", "MIDDLE", "TREBLE", "PRESENCE", "HEAD", "HOT AMP", "FLANGED", "DEPTH", "SPEED" }, "Hot Amp and Flanged blend in a second and third amp, as on Far Beyond Driven." },
+        { "amp", "", ampK, 0, 0, skirted, 0, { gain, bass, mid, treble, pres, squeal, ampModel, hotAmp, wetAmp, flMix, flRate }, { "GAIN", "BASS", "MIDDLE", "TREBLE", "PRESENCE", "SQUEAL", "HEAD", "HOT AMP", "FLANGED", "DEPTH", "SPEED" }, "Squeal lifts pinch harmonics and leaves ordinary notes alone. Hot Amp and Flanged blend in a second and third amp, as on Far Beyond Driven." },
         { "gate", "NOISE GATE", rack, 0xff34424d, 0xffeae6da, pointer, 0xff2a2a2a, { inTrim, gateThr, gateRel, humMode, inChan }, { "INPUT", "THRESHOLD", "RELEASE", "HUM FILTER", "CHANNEL" }, "Stop playing for a moment and the hum filter finds steady noise and notches it out. Hum + Squeal also catches a lone, loud, steady whistle." },
         { "flanger", "FLANGER", pedal, 0xff8d8b85, 0xff171615, skirted, 0, { fpRate, fpDepth, fpFb, fpMix }, { "SPEED", "WIDTH", "REGEN", "MIX" }, "After the amp it sweeps the distortion. Before the amp it is subtler." },
         { "cab", "", cabK, 0xff1f1e1d, 0xff161514, skirted, 0, { micPos, room, lowCut, highCut, outLvl, cabModel, cabMode, mic }, { "OFF CENTRE", "ROOM", "LOW CUT", "HIGH CUT", "OUTPUT", "CABINET", "SOURCE", "MIC" }, "You can also drag the microphone across the speaker in the picture." },
-        { "match", "RECORD MATCH", rack, 0xff9c9a93, 0xff161514, skirted, 0, { mqAmt }, { "AMOUNT" }, "Load a clip of the record, then play the same riff." },
+        { "match", "RECORD MATCH", rack, 0xff9c9a93, 0xff161514, skirted, 0, { mqAmt }, { "AMOUNT" }, "Load a song from the album and the tone is fitted to its guitars at once. Refine fits it to your own guitar: press it and play the same riff." },
         { "chorus", "CHORUS", pedal, 0xff9fb0b3, 0xff18201f, ribbed, 0xff24221f, { chRate, chMix }, { "RATE", "MIX" }, "Spreads one take across the speakers." },
         { "delay", "ECHO", pedal, 0xffcf9b2c, 0xff1d1608, ribbed, 0xff24221f, { dlTime, dlFb, dlMix }, { "TIME", "REPEATS", "MIX" }, "Best after the cabinet." },
         { "reverb", "DIGITAL REVERB", rack, 0xffbdb49b, 0xff211d15, pointer, 0xff4b4b4b, { rvSize, rvMix }, { "SIZE", "MIX" }, "Best near the end of the chain." },
@@ -175,9 +175,10 @@ struct Control : Component
 struct Chain : Component, SettableTooltipClient
 {
     Chain (SteelProcessor& p) : proc (p) { setTitle ("Pedalboard"); setTooltip ("Drag a unit to move it. The footswitches along the top turn units on and off."); }
-    float w() const { return (getWidth() - 40) / (float) numB; }
-    float left (int i) const { return 20 + i * w(); }
-    int slotAt (float x) const { return jlimit (0, numB - 1, (int) ((x - 20) / w())); }
+    static constexpr float side = 66;            // room for the guitar on the left and the speakers on the right
+    float w() const { return (getWidth() - 2 * side) / (float) numB; }
+    float left (int i) const { return side + i * w(); }
+    int slotAt (float x) const { return jlimit (0, numB - 1, (int) ((x - side) / w())); }
     std::function<void (int)> onSelect; int selected = bAmp; static constexpr float rail = 42;
 
     void unit (Graphics& g, int b, Rectangle<float> cell)
@@ -196,11 +197,11 @@ struct Chain : Component, SettableTooltipClient
         }
         else if (f.kind == rack)
         {
-            auto r = cell.withSizeKeepingCentre (76, 40); metal (g, r, Colour (f.body), 1, b + 9, 0.6f, 5); for (float x : { r.getX() + 4, r.getRight() - 4 }) for (float y : { r.getY() + 8, r.getBottom() - 8 }) screw (g, x, y, 1.8f, x + y);
+            auto r = cell.withSizeKeepingCentre (70, 40); metal (g, r, Colour (f.body), 1, b + 9, 0.6f, 5); for (float x : { r.getX() + 4, r.getRight() - 4 }) for (float y : { r.getY() + 8, r.getBottom() - 8 }) screw (g, x, y, 1.8f, x + y);
             if (b == bMatch) { auto q = r.reduced (11, 7); g.setColour (kPaper); g.fillRect (q); Path l; for (int i = 0; i < kBands; ++i) { const Point<float> pt (q.getX() + 2 + i * (q.getWidth() - 4) / (kBands - 1), q.getCentreY() - proc.curve[(size_t) i] * 0.75f); i ? l.lineTo (pt) : l.startNewSubPath (pt); } g.setColour (kMarker); g.strokePath (l, PathStrokeType (1.2f)); }
-            else { const int n = jmin (4, (int) f.ids.size()); for (int i = 0; i < n; ++i) knob (g, { r.getX() + 16 + i * (n > 2 ? 14.5f : 22.0f), r.getCentreY() + 4 }, n > 2 ? 5.5f : 7.0f, (norm (proc, f.ids[(size_t) i]) - 0.5f) * 4.7f, f.cap, Colour (f.tint)); g.setColour (Colour (f.ink)); g.setFont (silk (9.5f)); g.drawFittedText (f.title, r.reduced (9, 3).removeFromTop (10).toNearestInt(), Justification::centredLeft, 1, 0.7f); }
+            else { const int n = jmin (4, (int) f.ids.size()); for (int i = 0; i < n; ++i) knob (g, { r.getX() + 13 + i * (n > 2 ? 14.0f : 22.0f), r.getCentreY() + 4 }, n > 2 ? 5.5f : 7.0f, (norm (proc, f.ids[(size_t) i]) - 0.5f) * 4.7f, f.cap, Colour (f.tint)); g.setColour (Colour (f.ink)); g.setFont (silk (9.5f)); g.drawFittedText (f.title, r.reduced (9, 3).removeFromTop (10).toNearestInt(), Justification::centredLeft, 1, 0.7f); }
         }
-        else if (f.kind == ampK) { const auto& a = ampArt (proc); auto r = cell.withSizeKeepingCentre (78, 52); tolex (g, r, Colour (a.shell).brighter (0.22f), 4, 5); g.setColour (Colour (0xffc9c4b6).withAlpha (0.55f)); g.drawRect (r.reduced (4), 1.0f); cloth (g, r.reduced (5).removeFromTop (20), Colour (a.cloth)); auto pl = r.reduced (5).removeFromBottom (15); brushed (g, pl, Colour (a.plate), 3); for (int i = 0; i < 5; ++i) knob (g, { pl.getX() + 9 + i * 12.5f, pl.getCentreY() }, 4.4f, (norm (proc, gain + i) - 0.5f) * 4.7f, a.cap, kBlack); }
+        else if (f.kind == ampK) { const auto& a = ampArt (proc); auto r = cell.withSizeKeepingCentre (71, 50); tolex (g, r, Colour (a.shell).brighter (0.22f), 4, 5); g.setColour (Colour (0xffc9c4b6).withAlpha (0.55f)); g.drawRect (r.reduced (4), 1.0f); cloth (g, r.reduced (5).removeFromTop (20), Colour (a.cloth)); auto pl = r.reduced (5).removeFromBottom (15); brushed (g, pl, Colour (a.plate), 3); for (int i = 0; i < 5; ++i) knob (g, { pl.getX() + 8 + i * 11.2f, pl.getCentreY() }, 4.4f, (norm (proc, gain + i) - 0.5f) * 4.7f, a.cap, kBlack); }
         else { auto r = cell.withSizeKeepingCentre (68, 82); tolex (g, r, Colour (ampArt (proc).shell).brighter (0.22f), 4, 5); auto q = r.reduced (6); cloth (g, q, Colour (ampArt (proc).cloth).brighter (0.2f)); g.setColour (Colour (0xffc9c4b6).withAlpha (0.55f)); g.drawRect (q.expanded (1), 1.0f); const bool two = (int) val (proc, cabModel) == 0; for (int i = 0; i < (two ? 2 : 4); ++i) { g.setColour (Colours::black.withAlpha (0.45f)); g.fillEllipse (Rectangle<float> (24, 24).withCentre ({ r.getX() + (i % 2 ? 47.0f : 21.0f), two ? r.getCentreY() : r.getY() + (i / 2 ? 56.0f : 26.0f) })); } }
         g.restoreState();
     }
@@ -209,17 +210,40 @@ struct Chain : Component, SettableTooltipClient
         auto b = getLocalBounds().toFloat(); auto board = b.withTrimmedTop (4); g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect (b.withHeight (8)); g.setColour (Colour (0xff2a2622)); g.fillRect (board);
         Random rn (31); for (int i = 0; i < 420; ++i) { g.setColour ((rn.nextInt (4) ? Colours::black : Colours::white).withAlpha (0.03f + rn.nextFloat() * 0.05f)); g.fillRect (rn.nextFloat() * b.getWidth(), rail + rn.nextFloat() * b.getHeight(), 30 + rn.nextFloat() * 190, 1.0f); }   // carpet nap
         rub (g, boxPath (board), 1.3f);
-        const float cy = rail + 62; for (int i = 0; i < numB - 1; ++i) { const float x0 = left (i) + w() * 0.5f, x1 = left (i + 1) + w() * 0.5f, sag = 40 + (float) ((i * 53) % 17); Path c; c.startNewSubPath (x0, cy); c.cubicTo (x0 + 20, cy + sag, x1 - 20, cy + sag, x1, cy); g.setColour (Colours::black.withAlpha (0.35f)); g.strokePath (c, PathStrokeType (6), AffineTransform::translation (2, 4)); g.setColour (Colour (0xff0e0d0d)); g.strokePath (c, PathStrokeType (4.4f)); g.setColour (Colours::white.withAlpha (0.13f)); g.strokePath (c, PathStrokeType (1), AffineTransform::translation (-0.8f, -1)); }
+        const float cy = rail + 62; for (int i = -1; i < numB; ++i) { const float x0 = i < 0 ? 34.0f : left (i) + w() * 0.5f, x1 = i == numB - 1 ? b.getWidth() - 34 : left (i + 1) + w() * 0.5f, sag = 40 + (float) ((i * 53) % 17); Path c; c.startNewSubPath (x0, cy); c.cubicTo (x0 + 20, cy + sag, x1 - 20, cy + sag, x1, cy); g.setColour (Colours::black.withAlpha (0.35f)); g.strokePath (c, PathStrokeType (6), AffineTransform::translation (2, 4)); g.setColour (Colour (0xff0e0d0d)); g.strokePath (c, PathStrokeType (4.4f)); g.setColour (Colours::white.withAlpha (0.13f)); g.strokePath (c, PathStrokeType (1), AffineTransform::translation (-0.8f, -1)); }
+        arrowsAt = cy;
         const Rectangle<float> rl (6, 8, b.getWidth() - 12, rail - 8); metal (g, rl, Colour (0xff5b5953), 1, 77, 1.2f, 4);
-        for (int i = 0; i < numB; ++i) { const bool on = val (proc, kOnParam[proc.blockAt (i)]) > 0.5f; const float cx = left (i) + w() * 0.5f; stomp (g, { cx + 7, rl.getCentreY() }, 10); lamp (g, { cx - 17, rl.getCentreY() }, 4.2f, on); }
+        for (int i = 0; i < numB; ++i) { const bool on = val (proc, kOnParam[proc.blockAt (i)]) > 0.5f; const float cx = left (i) + w() * 0.5f; stomp (g, { cx + 9, rl.getCentreY() }, 10); lamp (g, { cx - 14, rl.getCentreY() }, 4.2f, on); g.setColour (kPaper); g.setFont (silk (15)); g.drawText (String (i + 1), Rectangle<float> (cx - 38, rl.getY(), 18, rl.getHeight()), Justification::centredRight); }
+        ends (g, cy); zones (g);
         for (int i = 0; i < numB; ++i) if (i != drag) slot (g, i, left (i), 0);
-        if (drag >= 0) { const int t = slotAt (mx); g.setColour (kMarker); g.fillRect (left (t) + (t > drag ? w() - 2 : 0), rail + 6, 3.0f, b.getHeight() - rail - 12); slot (g, drag, mx - w() * 0.5f, -7); }
+        for (int i = 0; i <= numB; ++i) { const float x = left (i); Path h; h.addTriangle (x - 5, arrowsAt + 24, x + 6, arrowsAt + 31, x - 5, arrowsAt + 38); g.setColour (Colours::black.withAlpha (0.5f)); g.fillPath (h, AffineTransform::translation (1.5f, 2)); g.setColour (Colour (0xfff0d264)); g.fillPath (h); }      // which way the signal runs
+        if (drag >= 0) { const int t = slotAt (mx); g.setColour (kMarker); g.fillRect (left (t) + (t > drag ? w() - 2 : 0), rail + 6, 3.0f, b.getHeight() - rail - 40); slot (g, drag, mx - w() * 0.5f, -7); }
         if (hasKeyboardFocus (true)) { g.setColour (kPaper.withAlpha (0.8f)); g.drawRect (b.reduced (1), 1.0f); }
+    }
+    void ends (Graphics& g, float cy)
+    {
+        const float R = (float) getWidth(); g.setColour (kPaper); g.setFont (silk (15)); g.drawText ("IN", Rectangle<float> (8, 8, 48, rail - 8), Justification::centred); g.drawText ("OUT", Rectangle<float> (R - 56, 8, 48, rail - 8), Justification::centred);
+        { g.saveState(); g.addTransform (AffineTransform::rotation (-0.10f, 34, cy)); Path body; body.startNewSubPath (34, cy + 2); body.lineTo (14, cy + 44); body.lineTo (30, cy + 32); body.lineTo (34, cy + 40); body.lineTo (38, cy + 32); body.lineTo (54, cy + 44); body.closeSubPath();      // a pointy guitar
+          shadow (g, body, 4); g.setColour (Colour (0xff7a2a1c)); g.fillPath (body); g.setColour (Colour (0xfff2dcae)); g.strokePath (body, PathStrokeType (1.3f)); g.setColour (Colour (0xff3a2414)); g.fillRect (31.5f, cy - 48, 5.0f, 66.0f); g.setColour (Colour (0xffc9c4b6)); for (int i = 0; i < 9; ++i) g.fillRect (31.5f, cy - 40 + i * 6.2f, 5.0f, 0.9f); Path hs; hs.addTriangle (28, cy - 46, 34, cy - 60, 41, cy - 46); g.setColour (Colour (0xff7a2a1c)); g.fillPath (hs); g.setColour (kBlack); g.fillRect (28.0f, cy + 18, 12.0f, 4.5f); g.restoreState(); }
+        { const Rectangle<float> c (R - 60, cy - 40, 50, 78); tolex (g, c, Colour (0xff34332f), 4, 4); cloth (g, c.reduced (5), Colour (0xff4a4640)); for (float y : { cy - 20, cy + 18 }) { g.setColour (Colours::black.withAlpha (0.5f)); g.fillEllipse (Rectangle<float> (32, 32).withCentre ({ c.getCentreX(), y })); } }
+        for (auto [x, t] : { std::pair<float, const char*> { 4.0f, "guitar" }, { R - 64, "speakers" } }) { const Rectangle<float> l (x, (float) getHeight() - 57, 60, 21); tape (g, l, Colour (0xfff0d264), 90); g.setColour (kBlack); g.setFont (hand (16)); g.drawFittedText (t, l.toNearestInt(), Justification::centred, 1, 0.8f); }
+    }
+    // Painted on the board: what a position means. It follows the amp when the amp is moved.
+    void zones (Graphics& g)
+    {
+        int at = 0; for (int i = 0; i < numB; ++i) if (proc.blockAt (i) == bAmp) at = i; const float y = (float) getHeight() - 17, a = left (at), z = left (at) + w(), l = side - 4, r = getWidth() - side + 4;
+        auto arrow = [&] (float x0, float x1, const char* longText, const char* shortText, Colour c)
+        {
+            if (x1 - x0 < 24) return; g.setColour (c); const bool big = x1 - x0 > 330; const String t (big ? longText : x1 - x0 > 140 ? shortText : ""); const Font f = silk (15.5f); GlyphArrangement ga; ga.addLineOfText (f, t, 0, 0); const float tw = t.isEmpty() ? 0 : ga.getBoundingBox (0, -1, true).getWidth() + 18, m = (x0 + x1) * 0.5f;
+            if (tw > 0) { g.setFont (f); g.drawText (t, Rectangle<float> (m - tw / 2, y - 11, tw, 22), Justification::centred); } g.fillRect (x0, y - 1.2f, m - tw / 2 - x0, 2.4f); g.fillRect (m + tw / 2, y - 1.2f, x1 - 9 - m - tw / 2, 2.4f); Path h; h.addTriangle (x1 - 11, y - 6, x1, y, x1 - 11, y + 6); g.fillPath (h);
+        };
+        arrow (l, a - 3, "BEFORE THE AMP: changes how it distorts", "BEFORE THE AMP", Colour (0xffe9b949)); arrow (z + 3, r, "AFTER THE AMP: shapes the finished sound", "AFTER THE AMP", Colour (0xff8fb8c9));
+        g.setColour (kPaper); g.setFont (silk (15.5f)); g.drawText ("AMP", Rectangle<float> (a, y - 11, w(), 22), Justification::centred);
     }
     void slot (Graphics& g, int i, float x, float lift)
     {
         const int b = proc.blockAt (i); const bool sel = b == selected, on = val (proc, kOnParam[b]) > 0.5f; unit (g, b, { x, rail + 6 + lift, w(), 112 });
-        const Rectangle<float> t (x + 8, (float) getHeight() - 31 + lift, w() - 16, 21); tape (g, t, sel ? kMarker : on ? kTape : kTape.darker (0.35f), b + 50); g.setColour (sel ? Colour (0xfffbf5e6) : kBlack); g.setFont (hand (17)); g.drawFittedText (info (b).name, t.toNearestInt(), Justification::centred, 1, 0.8f);
+        const Rectangle<float> t (x + 5, (float) getHeight() - 57 + lift, w() - 10, 21); tape (g, t, sel ? kMarker : on ? kTape : kTape.darker (0.35f), b + 50); g.setColour (sel ? Colour (0xfffbf5e6) : kBlack); g.setFont (hand (17)); g.drawFittedText (info (b).name, t.toNearestInt(), Justification::centred, 1, 0.8f);
     }
     void mouseDown (const MouseEvent& e) override { grabKeyboardFocus(); down = slotAt (e.position.x); const int b = proc.blockAt (down); if (e.position.y < rail) { toggle (b); down = -1; } else choose (b); }
     void mouseDrag (const MouseEvent& e) override { if (down >= 0 && e.getDistanceFromDragStart() > 6) { drag = down; mx = e.position.x; repaint(); } }
@@ -234,7 +258,7 @@ struct Chain : Component, SettableTooltipClient
     }
     void toggle (int b) { setVal (proc, kOnParam[b], val (proc, kOnParam[b]) > 0.5f ? 0.0f : 1.0f); repaint(); }
     void choose (int b) { selected = b; if (onSelect) onSelect (b); repaint(); }
-    SteelProcessor& proc; int down = -1, drag = -1; float mx = 0;
+    SteelProcessor& proc; int down = -1, drag = -1; float mx = 0, arrowsAt = 0;
 };
 
 //============================================================================== the stack
@@ -289,6 +313,7 @@ struct Setlist : Component, SettableTooltipClient
         {
             static const char* shortName[] = { "Metal Magic", "Projects in the Jungle", "I Am the Night", "Power Metal", "Cowboys from Hell", "Vulgar Display", "Far Beyond Driven", "Southern Trendkill", "Reinventing the Steel", "New Found Power", "Rebel Meets Rebel" };
             const Rectangle<float> q (20, top + i * row, 200, row); const bool sel = i == proc.album(); g.setColour (i == hover && ! sel ? kMarker : kBlack); g.setFont (hand (18)); g.drawFittedText (shortName[i], q.withTrimmedRight (42).toNearestInt(), Justification::centredLeft, 1, 0.75f); g.setFont (hand (15)); g.setColour (Colour (0xff4d4942)); g.drawText (String ("'") + String (presets()[(size_t) i].year).substring (2), q.withLeft (188), Justification::centredLeft, false);
+            if (proc.albumHasMatch (i)) { Path k; k.startNewSubPath (7, q.getCentreY()); k.lineTo (11, q.getCentreY() + 5); k.lineTo (18, q.getCentreY() - 8); g.setColour (Colour (0xff2c6e34)); g.strokePath (k, PathStrokeType (2.6f)); }      // ticked off: matched to a real song
             if (sel) { Path m; const auto c = q.withTrimmedRight (42).getCentre(); Random rn (i + 2); for (int k = 0; k <= 40; ++k) { const float t = -2.2f + k * MathConstants<float>::twoPi * 1.07f / 40, wob = 1 + (rn.nextFloat() - 0.5f) * 0.025f + k * 0.0016f; const Point<float> pt (c.x + std::cos (t) * 84 * wob, c.y + std::sin (t) * 14.5f * wob); k ? m.lineTo (pt) : m.startNewSubPath (pt); } g.setColour (kMarker.withAlpha (0.9f)); g.strokePath (m.createPathWithRoundedCorners (6), PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
         }
         if (hasKeyboardFocus (true)) { g.setColour (kMarker); g.drawRect (r.reduced (3), 1.0f); }
@@ -331,11 +356,16 @@ struct Unit : Component, SettableTooltipClient
         for (auto* b : { &ir, &ref, &learn, &album }) addChildComponent (*b); for (Component* c : std::initializer_list<Component*> { &power, &left, &right }) addAndMakeVisible (c);
         left.onClick = [this] { shift (-1); }; right.onClick = [this] { shift (1); }; left.setTooltip ("Move this unit earlier in the chain"); right.setTooltip ("Move this unit later in the chain");
         ir.onClick = [this] { pick ("Choose a cabinet impulse response", [this] (const File& f) { if (proc.loadIr (f)) setVal (proc, cabMode, 1); else warn(); repaint(); }); };
-        ref.onClick = [this] { pick ("Choose a clip where the guitar plays alone", [this] (const File& f) { if (! proc.loadReference (f)) warn(); refresh(); }); };
+        ref.onClick = [this] { if (! listening) pick ("Choose a song from this album, or a clip of just the guitar", [this] (const File& f)
+        {
+            listening = true; refresh(); SafePointer<Unit> self (this); const int a = proc.album();       // decoding a song takes a moment, so it happens off to the side
+            jobs.addJob ([self, f, a, stop = &quit] { const auto s = guitarFromSong (f, stop); if (*stop) return; MessageManager::callAsync ([self, f, s, a] { if (self == nullptr) return; self->listening = false; if (! s.ok) self->warn(); else if (self->proc.album() == a) { self->proc.matchTo (s, f.getFileNameWithoutExtension()); self->sides = s.sides; } self->refresh(); if (self->onMove) self->onMove(); }); });
+        }); };
         learn.onClick = [this] { if (proc.isLearning()) proc.cancelLearning(); else proc.startLearning(); refresh(); };
-        album.onClick = [this] { proc.useAlbumCurve(); refresh(); }; power.setTitle ("Power");
+        album.onClick = [this] { proc.forgetMatch(); refresh(); if (onMove) onMove(); }; power.setTitle ("Power");
     }
-    std::function<void()> onMove; int block = bAmp;
+    ~Unit() override { quit = true; jobs.removeAllJobs (true, 8000); }
+    std::function<void()> onMove; int block = bAmp; bool listening = false, sides = true; std::atomic<bool> quit { false }; ThreadPool jobs { 1 };
     Colour ink() const { const auto& f = info (block); return f.kind == ampK ? Colour (ampArt (proc).ink) : Colour (f.ink); }
     Rectangle<float> body() const
     {
@@ -353,7 +383,7 @@ struct Unit : Component, SettableTooltipClient
     void refresh()
     {
         if (block == bAmp && model != (int) val (proc, ampModel)) { MessageManager::callAsync ([self = SafePointer<Unit> (this)] { if (self != nullptr && self->block == bAmp) self->show (bAmp); }); }
-        if (block == bMatch) { learn.setEnabled (proc.hasReference()); learn.setButtonText (proc.isLearning() ? "Cancel" : "Learn"); } repaint();
+        if (block == bMatch) { learn.setEnabled (proc.hasReference()); learn.setButtonText (proc.isLearning() ? "Cancel" : "Refine"); } repaint();
     }
     void resized() override
     {
@@ -363,7 +393,7 @@ struct Unit : Component, SettableTooltipClient
         if (block == bPq)          lay (0, 9, b.getX() + 116, b.getY() + 51, 124, 102, 3);
         else if (block == bSix)    lay (0, 7, b.getX() + 24, b.getY() + 48, 56, 226, 7);
         else if (block == bMatch)  { controls[0]->setBounds (b.getRight() - 128, b.getY() + 130, 104, 120); ref.setBounds (b.getX() + 30, b.getBottom() - 46, 126, 30); learn.setBounds (b.getX() + 164, b.getBottom() - 46, 96, 30); album.setBounds (b.getX() + 268, b.getBottom() - 46, 126, 30); }
-        else if (block == bAmp)    { lay (0, 5, b.getX() + 24, b.getY() + 66, 92, 124, 5); controls[5]->setBounds (b.getX() + 24, b.getY() + 212, 138, 124); lay (6, 10, b.getX() + 162, b.getY() + 212, 80, 124, 4); }
+        else if (block == bAmp)    { lay (0, 6, b.getX() + 24, b.getY() + 66, 77, 124, 6); controls[6]->setBounds (b.getX() + 24, b.getY() + 212, 138, 124); lay (7, 11, b.getX() + 162, b.getY() + 212, 80, 124, 4); }
         else if (block == bCab)    { lay (0, 5, b.getX() + 24, b.getY() + 66, 92, 124, 5); lay (5, 8, b.getX() + 30, b.getY() + 204, 150, 82, 3); ir.setBounds (b.getCentreX() - 95, b.getY() + 296, 190, 30); }
         else if (block == bGate)   { lay (0, 3, b.getX() + 28, b.getY() + 62, 92, 138, 3); lay (3, 5, b.getX() + 306, b.getY() + 62, 94, 100, 2); }
         else if (k == rack)        lay (0, n, b.getX() + (b.getWidth() - n * 112) / 2, b.getY() + 62, 112, 138, n);
@@ -407,13 +437,13 @@ struct Unit : Component, SettableTooltipClient
         for (int i = 0; i * 9 < r.getWidth(); ++i) { g.setColour (Colour (0xff7a9a86).withAlpha (i % 5 ? 0.22f : 0.5f)); g.fillRect (r.getX() + i * 9, r.getY(), 1.0f, r.getHeight()); } for (int i = 0; i * 9 < r.getHeight(); ++i) { g.setColour (Colour (0xff7a9a86).withAlpha (i % 5 ? 0.22f : 0.5f)); g.fillRect (r.getX(), r.getY() + i * 9, r.getWidth(), 1.0f); } rub (g, boxPath (r), 0.5f);
         g.setColour (kBlack.withAlpha (0.7f)); g.fillRect (r.getX(), Y (0), r.getWidth(), 1.2f); g.setFont (silk (12.5f)); for (auto [fz, t] : { std::pair<double, const char*> { 100, "100" }, { 300, "300" }, { 1000, "1K" }, { 3000, "3K" }, { 9000, "9K" } }) g.drawText (t, Rectangle<float> (40, 14).withCentre ({ X (fz), r.getBottom() - 9 }), Justification::centred); for (int d : { -12, 12 }) g.drawText ((d > 0 ? "+" : "") + String (d), Rectangle<float> (r.getX() + 3, Y ((float) d) - 7, 30, 14), Justification::centredLeft);
         Path q; for (int i = 0; i < kBands; ++i) { const Point<float> pt (X (bandHz (i)), Y (proc.curve[(size_t) i] * val (proc, mqAmt))); i ? q.lineTo (pt) : q.startNewSubPath (pt); } g.setColour (kMarker); g.strokePath (q.createPathWithRoundedCorners (8), PathStrokeType (2.4f, PathStrokeType::curved, PathStrokeType::rounded));
-        const String s = proc.isLearning() ? "Play the same riff... " + String (roundToInt (proc.learnProgress() * 100)) + "%" : proc.matchName().isNotEmpty() ? "Matched: " + proc.matchName() : proc.hasReference() ? "Got " + proc.refName + ". Hit Learn, play it." : "Estimated curve. Load a clip!"; g.setColour (kBlack); g.setFont (hand (20)); g.drawFittedText (s, r.reduced (10, 5).removeFromTop (28).toNearestInt(), Justification::centredLeft, 1, 0.7f);
+        const String s = proc.isLearning() ? "Play the same riff... " + String (roundToInt (proc.learnProgress() * 100)) + "%" : listening ? String ("Listening to the song...") : proc.matchName().isNotEmpty() ? "Matched: " + proc.matchName() : String ("Estimated tone. Load a song!"); g.setColour (kBlack); g.setFont (hand (20)); g.drawFittedText (s, r.reduced (10, 5).removeFromTop (28).toNearestInt(), Justification::centredLeft, 1, 0.7f);
     }
     void shift (int d) { for (int i = 0; i < numB; ++i) if (proc.blockAt (i) == block) { proc.moveBlock (i, jlimit (0, numB - 1, i + d)); break; } if (onMove) onMove(); }
     void pick (const String& title, std::function<void (const File&)> fn) { chooser = std::make_unique<FileChooser> (title, File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg"); SafePointer<Unit> self (this); chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [self, fn] (const FileChooser& c) { if (self != nullptr && c.getResult() != File()) fn (c.getResult()); }); }
     void warn() { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Could not use that file", "It could not be read, or it is too short or silent."); }
     SteelProcessor& proc; OwnedArray<Control> controls; ToggleButton power; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> powerA; int model = -1;
-    TextButton left { "< Move" }, right { "Move >" }, ir { "Load cab IR" }, ref { "Load clip" }, learn { "Learn" }, album { "Undo match" }; std::unique_ptr<FileChooser> chooser;
+    TextButton left { "< Earlier" }, right { "Later >" }, ir { "Load cab IR" }, ref { "Load song" }, learn { "Refine" }, album { "Undo match" }; std::unique_ptr<FileChooser> chooser;
 };
 
 struct SteelEditor : AudioProcessorEditor, private Timer
@@ -422,12 +452,12 @@ struct SteelEditor : AudioProcessorEditor, private Timer
     {
         setLookAndFeel (&look); setWantsKeyboardFocus (false); setOpaque (true); for (Component* c : std::initializer_list<Component*> { &stage, &meters, &unit, &list, &reset, &chain }) addAndMakeVisible (c);
         reset.onClick = [this] { proc.applyPreset (proc.album()); changed(); }; reset.setTooltip ("Put this album's tone and chain back to standard");
-        list.onPick = [this] (int n) { if (n != proc.album()) proc.applyPreset (n); changed(); }; chain.onSelect = [this] (int b) { unit.show (b); }; stage.onSelect = [this] (int b) { chain.choose (b); }; unit.onMove = [this] { chain.repaint(); };
-        unit.show (bAmp); setSize (1180, 760); startTimerHz (24);
+        list.onPick = [this] (int n) { if (n != proc.album()) proc.applyPreset (n); changed(); }; chain.onSelect = [this] (int b) { unit.show (b); }; stage.onSelect = [this] (int b) { chain.choose (b); }; unit.onMove = [this] { chain.repaint(); list.repaint(); };
+        unit.show (bAmp); setSize (1180, 786); startTimerHz (24);
     }
     ~SteelEditor() override { setLookAndFeel (nullptr); }
     void changed() { shown = proc.album(); list.repaint(); unit.refresh(); repaint (946, 392, 234, 170); }
-    void resized() override { stage.setBounds (0, 0, 402, 562); meters.setBounds (410, 14, 346, 84); reset.setBounds (780, 40, 140, 30); unit.setBounds (410, 104, 528, 452); list.setBounds (938, 8, 240, 386); chain.setBounds (0, 562, 1180, 198); makeRoom(); }
+    void resized() override { stage.setBounds (0, 0, 402, 562); meters.setBounds (410, 14, 346, 84); reset.setBounds (780, 40, 140, 30); unit.setBounds (410, 104, 528, 452); list.setBounds (938, 8, 240, 386); chain.setBounds (0, 562, 1180, 224); makeRoom(); }
     void makeRoom()                                    // painted block wall, drawn once
     {
         room = Image (SoftwareImageType().create (Image::RGB, getWidth(), getHeight(), true)); Graphics g (room); g.fillAll (Colour (0xff6f6d61)); Random rn (12); const float bw = 118, bh = 56;

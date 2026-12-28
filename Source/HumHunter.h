@@ -43,7 +43,7 @@ public:
         constexpr int F = 12; const int L = N / F; double lv[F], lo = 999, hi = -999, mean = 0;
         for (int f = 0; f < F; ++f) { double e = 1e-14; for (int i = 0; i < L; ++i) { const double v = x[(size_t) (f * L + i)]; e += v * v; } lv[f] = 10 * std::log10 (e / L); lo = juce::jmin (lo, lv[f]); hi = juce::jmax (hi, lv[f]); mean += lv[f] / F; }
         const double drift = std::abs ((lv[0] + lv[1] + lv[2] + lv[3]) - (lv[8] + lv[9] + lv[10] + lv[11])) / 4;
-        const bool steady = hi - lo < 2.5 && drift < 0.45, quiet = mean < gateThresholdDb + 12;
+        const bool steady = hi - lo < 2.5 && drift < 0.45, quiet = mean < juce::jmax (-38.0, gateThresholdDb + 12.0);
         idle = steady && quiet;
         if (! steady || (! quiet && ! squeal)) { nPending = 0; age (false); return; }
 

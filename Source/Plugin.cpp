@@ -30,7 +30,7 @@ SteelProcessor::SteelProcessor()
 {
     for (int i = 0; i < numP; ++i) raw[(size_t) i] = state.getRawParameterValue (kParams[i].id);
     state.state.setProperty ("album", 4, nullptr);
-    setOrder (packOrder (kDefaultOrder)); useAlbumCurve();
+    setOrder (packOrder (kDefaultOrder)); useFactoryCurve(); loadLibrary();
 }
 
 bool SteelProcessor::isBusesLayoutSupported (const BusesLayout& b) const
@@ -81,7 +81,7 @@ void SteelProcessor::applyPreset (int n)
     if (! isPositiveAndBelow (n, (int) presets().size())) return;
     for (int i = 0; i < numP; ++i)
     {
-        if (i == inTrim || i == inChan || i == cabMode || i == humMode) continue;   // these belong to the player's setup, not the album
+        if (i == inTrim || i == inChan || i == cabMode || i == humMode || i == squeal) continue;   // these belong to the player's setup, not the album
         auto* q = state.getParameter (kParams[i].id);
         q->beginChangeGesture(); q->setValueNotifyingHost (q->convertTo0to1 (presetValue (n, i))); q->endChangeGesture();
     }
@@ -99,6 +99,7 @@ bool SteelProcessor::loadIr (const File& f)
     irReady = true; return true;
 }
 
+static bool readCurve (const String& text, Curve& c) { const auto tk = StringArray::fromTokens (text, ",", ""); if (tk.size() != kBands) return false; for (int i = 0; i < kBands; ++i) c[(size_t) i] = jlimit (-14.0f, 14.0f, tk[i].getFloatValue()); return true; }
 void SteelProcessor::getStateInformation (MemoryBlock& m) { if (auto x = state.copyState().createXml()) copyXmlToBinary (*x, m); }
 void SteelProcessor::setStateInformation (const void* d, int n)
 {
@@ -112,9 +113,9 @@ void SteelProcessor::setStateInformation (const void* d, int n)
     if (tk.size() == numB) for (int i = 0; i < numB; ++i) { o[i] = jlimit (0, numB - 1, tk[i].getIntValue()); seen |= 1 << o[i]; }
     setOrder (packOrder (seen == (1 << numB) - 1 ? o : kDefaultOrder));      // a damaged order falls back to the standard one
 
-    tk = StringArray::fromTokens (state.state.getProperty ("matchCurve", "").toString(), ",", "");
-    if (matchName().isNotEmpty() && tk.size() == kBands) { Curve c; for (int i = 0; i < kBands; ++i) c[(size_t) i] = jlimit (-14.0f, 14.0f, tk[i].getFloatValue()); setCurve (c); }
-    else useAlbumCurve();
+    // A project always sounds as it was saved, whatever has been matched since.
+    Curve c; if (matchName().isNotEmpty() && readCurve (state.state.getProperty ("matchCurve", "").toString(), c)) { cancelLearning(); setCurve (c); } else useFactoryCurve();
+    loadLibrary();
 }
 
 void SteelProcessor::setOrder (unsigned long long v)
@@ -133,25 +134,34 @@ void SteelProcessor::setCurve (const Curve& c)
 {
     curve = c; const auto g = solveBands (c); for (size_t i = 0; i < kBands; ++i) engine.bandGain[i] = g[i];
 }
+File& SteelProcessor::libraryFile() { static File f = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Southern Steel").getChildFile ("matches.xml"); return f; }
+void SteelProcessor::loadLibrary() { library = ValueTree ("Matches"); if (auto x = parseXMLIfTagMatches (libraryFile(), "Matches")) library = ValueTree::fromXml (*x); }
+static Identifier slotId (int n) { return Identifier ("a" + String (n)); }
+bool SteelProcessor::albumHasMatch (int n) const { return library.getChildWithName (slotId (n)).isValid(); }
+
+void SteelProcessor::useFactoryCurve() { cancelLearning(); state.state.setProperty ("matchName", "", nullptr); Curve c; std::copy_n (kCurve[album()], kBands, c.begin()); setCurve (c); }
 void SteelProcessor::useAlbumCurve()
 {
-    cancelLearning(); state.state.setProperty ("matchName", "", nullptr);
-    Curve c; std::copy_n (kCurve[album()], kBands, c.begin()); setCurve (c);
+    loadLibrary(); const auto v = library.getChildWithName (slotId (album())); Curve c; if (! v.isValid() || ! readCurve (v["curve"].toString(), c)) { useFactoryCurve(); return; }
+    cancelLearning(); state.state.setProperty ("matchCurve", v["curve"], nullptr); state.state.setProperty ("matchName", v["name"], nullptr); setCurve (c);
 }
-bool SteelProcessor::loadReference (const File& f)
+void SteelProcessor::keepMatch (const Curve& c, const String& name)
 {
-    AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f)); if (rd == nullptr) return false;
-    AudioBuffer<float> b ((int) rd->numChannels, (int) jmin (rd->lengthInSamples, (int64) (rd->sampleRate * 60))); rd->read (&b, 0, b.getNumSamples(), 0, true, true);
-    for (int c = 1; c < b.getNumChannels(); ++c) b.addFrom (0, 0, b, c, 0, b.getNumSamples());
-    if (! balanceOf (b.getReadPointer (0), b.getNumSamples(), rd->sampleRate, ref)) return false;
-    refName = f.getFileNameWithoutExtension(); refReady = true; return true;
+    StringArray a; for (auto v : c) a.add (String (v, 2)); state.state.setProperty ("matchCurve", a.joinIntoString (","), nullptr); state.state.setProperty ("matchName", name, nullptr); setCurve (c);
+    loadLibrary(); library.getOrCreateChildWithName (slotId (album()), nullptr).setProperty ("name", name, nullptr).setProperty ("curve", a.joinIntoString (","), nullptr);
+    libraryFile().getParentDirectory().createDirectory(); if (auto x = library.createXml()) x->writeTo (libraryFile());
 }
+void SteelProcessor::forgetMatch() { loadLibrary(); library.removeChild (library.getChildWithName (slotId (album())), nullptr); if (libraryFile().existsAsFile()) if (auto x = library.createXml()) x->writeTo (libraryFile()); useFactoryCurve(); }
+void SteelProcessor::matchTo (const SongBalance& s, const String& name)
+{
+    ref = s.balance; refReady = true; refName = name; Curve now; std::copy_n (kNow[album()], kBands, now.begin()); keepMatch (curveFor (ref, now), refName);
+}
+bool SteelProcessor::loadReference (const File& f) { const auto s = guitarFromSong (f); if (! s.ok) return false; matchTo (s, f.getFileNameWithoutExtension()); return true; }
 void SteelProcessor::startLearning() { if (refReady && ! engine.capture.empty()) { learning = true; engine.capturePos = 0; startTimerHz (10); } }
 bool SteelProcessor::finishLearning()
 {
     const int n = jmin (engine.capturePos.load(), (int) engine.capture.size()); cancelLearning(); Curve now;
     if (! refReady || n <= 0 || ! balanceOf (engine.capture.data(), n, rate, now)) return false;
-    const auto c = curveFor (ref, now); StringArray a; for (auto v : c) a.add (String (v, 2));
-    state.state.setProperty ("matchCurve", a.joinIntoString (","), nullptr); state.state.setProperty ("matchName", refName, nullptr); setCurve (c); return true;
+    keepMatch (curveFor (ref, now), refName); return true;
 }
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new SteelProcessor(); }

@@ -17,7 +17,7 @@ target_link_libraries(SouthernSteel PRIVATE juce::juce_audio_utils juce::juce_ds
     PUBLIC juce::juce_recommended_config_flags)
 
 # The check tool reuses the plugin's compiled code, so JUCE is only built once.
-add_executable(SteelCheck Tests/Check.cpp Tests/Stage.cpp)
+add_executable(SteelCheck Tests/Check.cpp Tests/Stage.cpp Tests/Pinch.cpp)
 target_include_directories(SteelCheck PRIVATE $<TARGET_PROPERTY:SouthernSteel,INCLUDE_DIRECTORIES> Source)
 target_compile_definitions(SteelCheck PRIVATE $<TARGET_PROPERTY:SouthernSteel,COMPILE_DEFINITIONS>)
 target_link_libraries(SteelCheck PRIVATE SouthernSteel)

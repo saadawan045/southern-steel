@@ -55,11 +55,11 @@ struct Voice
 };
 inline constexpr Voice kVoices[5] = {
     //tight preF  preDb gLo gHi  lp1    lp2   bias  hard bassF midF trebF power
-    {  95,  900,  3,    8,  44,  7500,  6500, 0.15, 0.4, 110,  650, 2400, 0.9 },  // Early 80s combo
-    { 120,  850,  5,   14,  58,  9500,  8500, 0.08, 1.0, 105,  600, 2900, 1.1 },  // RG100
-    { 140, 1000,  4,   16,  62, 11500,  9500, 0.04, 1.0,  95,  520, 3300, 1.0 },  // Century 200
-    { 110,  800,  4,   14,  58,  8500,  7500, 0.06, 0.8,  90,  560, 2700, 1.2 },  // Late Randall
-    { 100,  750,  4,   12,  56,  8000,  7000, 0.30, 0.0, 115,  620, 2600, 1.6 },  // Tube head
+    {  95,  900,  3,   14,  60,  7500,  6500, 0.15, 0.4, 110,  480, 2400, 0.9 },  // Early 80s combo
+    { 120, 1000,  6,   24,  80,  9500,  8500, 0.08, 1.0, 105,  430, 2900, 1.1 },  // RG100
+    { 140, 1100,  6,   26,  84, 11500,  9500, 0.04, 1.0,  95,  400, 3300, 1.0 },  // Century 200
+    { 110, 1000,  5,   24,  80,  8500,  7500, 0.06, 0.8,  90,  420, 2700, 1.2 },  // Late Randall
+    { 100,  900,  5,   24,  80,  8000,  7000, 0.30, 0.0, 115,  450, 2600, 1.6 },  // Tube head
 };
 
 struct AmpPath
@@ -81,7 +81,7 @@ struct AmpPath
         l1.lp (sr, v.lp1, 0.6);            dc.hp (sr, 35, 0.707);
         l2.lp (sr, v.lp2, 0.6);            dc2.hp (sr, 25, 0.707);
         lo.shelf (sr, v.bassF * 1.6, 4.5 + (p[bass] - 5) * 2.2 + extraBass, false);
-        mi.peak (sr, v.midF, (p[mid] - 5) * 2.8, 0.65);
+        mi.peak (sr, v.midF, (p[mid] - 5) * 2.4, 0.8);
         hi.shelf (sr, v.trebF, (p[treble] - 5) * 1.8 + 2.0, true);
         prs.peak (sr, 4200, (p[pres] - 5) * 1.1, 0.8);
     }
@@ -120,9 +120,9 @@ struct ModDelay
 struct CabVoice { double hpF, boomF, boomG, dipF, dipG, midF, midG, p1F, p1G, p2F, p2G, nF, nG, lpF; };
 inline constexpr CabVoice kCabs[4] = {
     { 92, 155, 4.0, 500, -1.5, 1450, -1.0, 2300, 4.0, 3600, 3.0, 5000, -4, 5000 },   // 2x12 combo
-    { 72, 125, 8.0, 430, -3.5, 1450, -3.5, 2700, 4.0, 4600, 2.0, 5700, -5, 6100 },   // 4x12 solid state
+    { 72, 125, 8.0, 400, -3.0, 1450, -0.5, 2700, 3.5, 4600, 2.0, 5700, -5, 6100 },   // 4x12 solid state
     { 78, 115, 6.0, 400, -2.0, 1200, -1.0, 2300, 5.5, 3500, 2.0, 4700, -6, 5300 },   // 4x12 vintage
-    { 58,  95, 9.0, 380, -4.5, 1000, -3.0, 3100, 4.5, 5000, 2.5, 6400, -4, 6800 },   // 4x12 oversized
+    { 58,  95, 9.0, 360, -3.5, 1000, -0.5, 3100, 4.0, 5000, 2.5, 6400, -4, 6800 },   // 4x12 oversized
 };
 
 // Turns a wanted third-octave curve into band gains, allowing for overlap between neighbouring bands.
@@ -157,7 +157,7 @@ public:
     void prepare (double sampleRate)
     {
         sr = sampleRate;
-        const size_t order = sr < 50000 ? 3 : sr < 100000 ? 2 : 1;
+        const size_t order = sr < 50000 ? 4 : sr < 100000 ? 3 : 2;      // 16x at 44.1 and 48 kHz: this much gain folds back audibly at 8x
         using OS = juce::dsp::Oversampling<float>;
         for (auto& o : os) { o = std::make_unique<OS> (2, order, OS::filterHalfBandPolyphaseIIR, true, true); o->initProcessing (sub); }
         drOs = std::make_unique<OS> (2, 2, OS::filterHalfBandPolyphaseIIR, true, true); drOs->initProcessing (sub);
@@ -206,7 +206,7 @@ private:
             case bPitch: piD[c].clear(); break;       case bWah: waBp[c].reset(); break;
             case bDrive: drHp[c].reset(); drLp[c].reset(); drMid[c].reset(); drBy[c].clear(); if (drOs) drOs->reset(); break;
             case bPq: clr (pq[c]); break;             case bSix: clr (six[c]); break;
-            case bAmp: for (auto& a : amps[c]) a.reset(); wetD[c].clear(); ampBy[c].clear(); if (os[c]) os[c]->reset(); break;
+            case bAmp: sqMid[c].reset(); for (auto& a : amps[c]) a.reset(); wetD[c].clear(); ampBy[c].clear(); if (os[c]) os[c]->reset(); break;
             case bFlanger: flD[c].clear(); break;     case bCab: clr (cab[c]); clr (post[c]); rmD[c].clear(); roomLp[c].reset(); break;
             case bMatch: clr (match[c]); break;       case bChorus: chD[c].clear(); break;
             case bDelay: dlD[c].clear(); dlLp[c].reset(); break;
@@ -238,9 +238,25 @@ private:
         if (dirty) update (dirty);
         first = false; return switched;
     }
-    float fadeTo = 1, ease = 1; int settle = 0;        // after a switch: ease the guitar in, let the units settle unheard, then fade up
+    float fadeTo = 1, ease = 1, warm = 1; int settle = 0;        // after a switch: ease the guitar in, let the units settle unheard, then fade up
     std::array<Biquad, HumHunter::slots> notch; std::array<float, HumHunter::slots> notchHz {}, notchDepth {};
     std::array<int, numB> rest {}, strikes {}; int calm = 0;
+
+    // Squeal: on a pinch harmonic the low string note all but vanishes and one high partial takes over. When the clean
+    // guitar looks like that, the amp is turned up; ordinary notes and chords are left alone.
+    Biquad sqLo, sqLo2, sqHiA, sqHiA2, sqHiB, sqMid[2]; double sqL = 0, sqH = 0, sqG = 0;
+    void hearSqueal (const float* x, float* lift, int n)
+    {
+        const double at = 1 - std::exp (-1 / (sr * 0.004)), rl = 1 - std::exp (-1 / (sr * 0.045)), sm = 1 - std::exp (-1 / (sr * 0.012));
+        for (int i = 0; i < n; ++i)
+        {
+            const double l = std::abs (sqLo2 (sqLo (x[i]))), h = std::abs (sqHiB (sqHiA2 (sqHiA (x[i])))); sqL += (l - sqL) * (l > sqL ? at : rl); sqH += (h - sqH) * (h > sqH ? at : rl);
+            const double over = sqH / (sqL + 1e-6), t = open ? juce::jlimit (0.0, 1.0, (over - squealFrom) / squealSpan) : 0.0; sqG += (t - sqG) * sm; lift[i] = (float) sqG;
+        }
+        if (! std::isfinite (sqG + sqL + sqH)) { for (auto* f : { &sqLo, &sqLo2, &sqHiA, &sqHiA2, &sqHiB }) f->reset(); sqL = sqH = sqG = 0; }
+    }
+    float lift[sub] {};
+    static constexpr double squealFrom = 1.9, squealSpan = 2.2;
 
     static bool healthy (const float* x, int n) { float m = 0; for (int i = 0; i < n; ++i) { const float a = std::abs (x[i]); if (! (a < 1.0e4f)) return false; m = juce::jmax (m, a); } return m < 1.0e4f; }
     void fault (int b, Sig& s)
@@ -283,6 +299,7 @@ private:
         if (what & gWah)   { waBp[0].peak (sr, 380 * std::pow (2.0, q[waPos] * 0.255), 10 + q[waRes] * 0.9, 1.6 + q[waRes] * 0.35); waBp[1].like (waBp[0]); }
         if (what & gDrive) { drLp[0].lp (sr * 4, 1200 * std::pow (2.0, q[drTone] * 0.28), 0.6); drLp[1].like (drLp[0]); }
         if (what & gMatch) { for (int i = 0; i < kBands; ++i) match[0][(size_t) i].peak (sr, bandHz (i), mg[(size_t) i] * q[mqAmt], 4.3); twin (match); }
+        if (what == gAll) { sqLo.lp (sr, 330, 0.54); sqLo2.lp (sr, 330, 1.31); sqHiA.hp (sr, 540, 0.54); sqHiA2.hp (sr, 540, 1.31); sqHiB.lp (sr, 5000, 0.7); const double W = Biquad::w (sr, 950), al = std::sin (W) / (2 * 0.55); for (auto& f : sqMid) f.set (al, 0, -al, 1 + al, -2 * std::cos (W), 1 - al); }
         if (what == gAll) for (int c = 0; c < 2; ++c) { roomLp[c].lp (sr, 3500, 0.6); dcOut[c].hp (sr, 20, 0.707); dlLp[c].lp (sr, 3200, 0.6); drHp[c].hp (sr * 4, 420, 0.5); drMid[c].peak (sr * 4, 750, 4, 0.7); }
         if (what == gAll) dblTilt.shelf (sr, 2200, -1.0, true);
         if (what & gVerb) { juce::Reverb::Parameters r; r.roomSize = 0.3f + 0.6f * q[rvSize]; r.damping = 0.45f; r.wetLevel = 0.33f * q[rvMix]; r.dryLevel = 0.5f; r.width = 1; reverb.setParameters (r); }
@@ -290,7 +307,7 @@ private:
 
     void chunk (const float* in, float* L, float* R, int n, const Params& t, unsigned long long ord, juce::dsp::Convolution* conv)
     {
-        if (smooth (t, ord, n)) { std::fill_n (L, n, 0.0f); std::fill_n (R, n, 0.0f); hum.push (in, n); ease = 0; settle = (int) (sr * 0.006); return; }      // faded out: do the switch now, play on in the next slice
+        if (smooth (t, ord, n)) { std::fill_n (L, n, 0.0f); std::fill_n (R, n, 0.0f); hum.push (in, n); ease = 0; settle = (int) (sr * 0.014); warm = 0; return; }      // faded out: do the switch now, play on in the next slice
         if (const int f = testFault.exchange (-1); f >= 0) poison (f);
         if ((calm += n) > sr) { calm = 0; for (auto& k : strikes) k = 0; }
         int down = 0; for (auto& r : rest) if (r > 0) { r -= n; ++down; } resting = down;
@@ -307,6 +324,7 @@ private:
             else if (env < thrLo) { if (hold > 0) --hold; else open = false; }
             gateG += (open ? 1.0 - gateG : -gateG) * (open ? att : gr); gate[i] = (float) gateG; L[i] = (float) x * ease * ease * (3 - 2 * ease); if (ease < 1) ease = juce::jmin (1.0f, ease + (float) (1 / (sr * 0.005)));
         }
+        hearSqueal (clean, lift, n);
         Sig s { { L, R }, n, false };
         for (int i = 0; i < numB; ++i)
         {
@@ -373,7 +391,19 @@ private:
             }
             case bPq: filt (pq, 1.0); break;
             case bSix: filt (six, lin (p[mxrLvl])); break;
-            case bAmp: amp (s); break;
+            case bAmp:
+                amp (s);
+                if (warm < 1)                   // mute the amp's settling thump here, before any delay can store and replay it
+                {
+                    const float up = settle > 0 ? 0.0f : (float) (1 / (sr * 0.004)); float w = warm;
+                    for (int c = 0; c < s.chans(); ++c) { w = warm; for (int i = 0; i < n; ++i) { s.c[c][i] *= w; w = juce::jmin (1.0f, w + up); } } warm = w;
+                }
+                if (p[squeal] > 0.01f)          // fill the scooped mids, but only while a squeal is ringing
+                {
+                    const float bell = (float) lin (p[squeal] * 1.3) - 1, all = (float) lin (p[squeal] * 0.35) - 1;
+                    for (int c = 0; c < s.chans(); ++c) for (int i = 0; i < n; ++i) { const float x = s.c[c][i], m = (float) sqMid[c] (x); s.c[c][i] = (x + lift[i] * bell * m) * (1 + lift[i] * all); }
+                }
+                break;
             case bGate: for (int c = 0; c < s.chans(); ++c) for (int i = 0; i < n; ++i) s.c[c][i] *= gate[i]; break;
             case bFlanger:
             {
