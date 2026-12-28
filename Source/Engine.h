@@ -215,9 +215,9 @@ private:
         }
     }
 
-    void smooth (const Params& t, unsigned long long ord, int n)
+    bool smooth (const Params& t, unsigned long long ord, int n)
     {
-        bool change = ord != order;
+        bool change = ord != order, switched = false;
         for (size_t i = 0; i < numP; ++i) change = change || (kParams[i].choices && i != inChan && t[i] != p[i]);
         if (first || (change && duck <= 0))           // switches only flip while the output is faded out
         {
@@ -225,7 +225,7 @@ private:
             if (! first) for (int b = 0; b < numB; ++b) resetBlock (b);
             order = ord; change = false;
             for (size_t i = 0; i < numP; ++i) p[i] = t[i];
-            update (gAll);
+            update (gAll); switched = ! first;
         }
         fadeTo = change ? 0.0f : 1.0f;
         const float k = first ? 1.0f : (float) (1 - std::exp (-n / (sr * 0.015))); int dirty = 0;
@@ -236,7 +236,7 @@ private:
         }
         for (size_t i = 0; i < kBands; ++i) { const float w = bandGain[i].load (std::memory_order_relaxed), d = w - mg[i]; if (d != 0) { mg[i] = std::abs (d) < 1e-3f ? w : mg[i] + k * d; dirty |= gMatch; } }
         if (dirty) update (dirty);
-        first = false;
+        first = false; return switched;
     }
     float fadeTo = 1;
     std::array<Biquad, HumHunter::slots> notch; std::array<float, HumHunter::slots> notchHz {}, notchDepth {};
@@ -290,7 +290,7 @@ private:
 
     void chunk (const float* in, float* L, float* R, int n, const Params& t, unsigned long long ord, juce::dsp::Convolution* conv)
     {
-        smooth (t, ord, n);
+        if (smooth (t, ord, n)) { std::fill_n (L, n, 0.0f); std::fill_n (R, n, 0.0f); hum.push (in, n); return; }      // faded out: do the switch now, play on in the next slice
         if (const int f = testFault.exchange (-1); f >= 0) poison (f);
         if ((calm += n) > sr) { calm = 0; for (auto& k : strikes) k = 0; }
         int down = 0; for (auto& r : rest) if (r > 0) { r -= n; ++down; } resting = down;
