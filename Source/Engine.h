@@ -319,7 +319,7 @@ private:
             const float d = want - notchDepth[i]; if (notchDepth[i] == 0 && want == 0) continue;
             notchDepth[i] = std::abs (d) < 0.02f ? want : notchDepth[i] + k * d;
             if (notchDepth[i] == 0) { notch[i].reset(); continue; }
-            notch[i].peak (sr, notchHz[i], -notchDepth[i], 28.0 * std::pow (10.0, notchDepth[i] / 40));      // Q rises with depth, so the slot stays narrow
+            notch[i].peak (sr, notchHz[i], -notchDepth[i], notchHz[i] / juce::jmax (1.2, notchHz[i] * 0.006) * std::pow (10.0, notchDepth[i] / 40));      // about 1 Hz wide at any depth: narrower than the gap between two notes
             for (int s = 0; s < n; ++s) x[s] = (float) notch[i] (x[s]);
             if (! std::isfinite (notch[i].z1)) { notch[i].reset(); std::fill_n (x, n, 0.0f); }
         }
