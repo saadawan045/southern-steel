@@ -12,7 +12,7 @@ juce_add_plugin(SouthernSteel
     VST3_CATEGORIES Fx Distortion COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(SouthernSteel PRIVATE Source/Plugin.cpp Source/Editor.cpp)
 target_compile_definitions(SouthernSteel PUBLIC
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_PLUGINHOST_VST3=1)
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(SouthernSteel PRIVATE juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags)
 

@@ -235,5 +235,11 @@ int main (int argc, char** argv)
 
     { AudioPluginFormatManager fm; fm.addFormat (new VST3PluginFormat()); OwnedArray<PluginDescription> types; fm.getFormat (0)->findAllTypesForFile (types, vst.getFullPathName()); check (types.size() == 1, "host finds the built VST3");
       if (types.size()) { String err; auto inst = fm.createPluginInstance (*types[0], sr, 256, err); check (inst != nullptr, "host loads the built VST3 " + err); if (inst) { auto o = run (*inst, dry, sr, 256); check (sane (o, 1.0f) && db (o.getRMSLevel (0, 0, o.getNumSamples())) > -40, "built VST3 makes sound: " + String (db (o.getRMSLevel (0, 0, o.getNumSamples())), 1) + " dB RMS"); check (inst->hasEditor(), "built VST3 has its interface"); inst->releaseResources(); } } }
+    for (int k = 0; k < 3; ++k)
+    {
+        AudioPluginFormatManager fm; fm.addFormat (new VST3PluginFormat()); OwnedArray<PluginDescription> types; fm.getFormat (0)->findAllTypesForFile (types, vst.getFullPathName()); String err; if (types.isEmpty()) break;
+        auto inst = fm.createPluginInstance (*types[0], sr, 256, err); std::unique_ptr<AudioProcessorEditor> ed (inst != nullptr ? inst->createEditorIfNeeded() : nullptr); const bool ok = ed != nullptr && ed->getWidth() == 1180 && ed->getHeight() == 760;
+        if (ed) { ed->addToDesktop (0); ed->setVisible (true); MessageManager::getInstance()->runDispatchLoopUntil (400); } ed.reset(); inst.reset(); MessageManager::getInstance()->runDispatchLoopUntil (50); check (ok, "host opens the window, closes it and unloads the plugin, round " + String (k + 1));
+    }
     std::cout << "\n" << (fails ? String (fails) + " FAILED" : String ("ALL PASSED")) << std::endl; return fails ? 1 : 0;
 }
