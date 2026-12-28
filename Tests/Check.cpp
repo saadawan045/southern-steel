@@ -147,10 +147,10 @@ static int calibrate (char** argv)
 static int distinct (char** argv)
 {
     double sr = 48000; auto b = readWav (File (String::fromUTF8 (argv[3])), sr, String (argv[2]).getDoubleValue(), 20); std::vector<float> x (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples());
-    std::unique_ptr<AudioProcessor> own (createPluginFilter()); auto& p = dynamic_cast<SteelProcessor&> (*own); std::vector<Curve> c; double all = 0, least = 99; int n = 0; String pair;
-    for (int i = 0; i < (int) presets().size(); ++i) { p.applyPreset (i); auto o = run (p, x, sr, 256); c.push_back (balance (o, sr)); std::cout << String (presets()[(size_t) i].name).paddedRight (' ', 30) << String (db (o.getRMSLevel (0, 0, o.getNumSamples())), 1).paddedLeft (' ', 7) << String (db (o.getMagnitude (0, o.getNumSamples())), 1).paddedLeft (' ', 7) << "  off target " << String (apart (c.back(), target (i)), 1) << std::endl; }
+    std::unique_ptr<AudioProcessor> own (createPluginFilter()); auto& p = dynamic_cast<SteelProcessor&> (*own); std::vector<Curve> c; double all = 0, least = 99, lo = 99, hi = -99; int n = 0; String pair;
+    for (int i = 0; i < (int) presets().size(); ++i) { p.applyPreset (i); auto o = run (p, x, sr, 256); c.push_back (balance (o, sr)); { const double v = db (o.getRMSLevel (0, 0, o.getNumSamples())); lo = jmin (lo, v); hi = jmax (hi, v); } std::cout << String (presets()[(size_t) i].name).paddedRight (' ', 30) << String (db (o.getRMSLevel (0, 0, o.getNumSamples())), 1).paddedLeft (' ', 7) << String (db (o.getMagnitude (0, o.getNumSamples())), 1).paddedLeft (' ', 7) << "  off target " << String (apart (c.back(), target (i)), 1) << std::endl; }
     for (size_t i = 0; i < c.size(); ++i) for (size_t k = i + 1; k < c.size(); ++k) { const double d = apart (c[i], c[k]); all += d; ++n; if (d < least) { least = d; pair = String (presets()[i].name) + " / " + presets()[k].name; } }
-    std::cout << "average distance between albums " << String (all / n, 1) << " dB; closest pair " << pair << " " << String (least, 1) << " dB" << std::endl; return 0;
+    std::cout << "average distance between albums " << String (all / n, 1) << " dB; closest pair " << pair << " " << String (least, 1) << " dB" << std::endl; check (hi - lo < 2, "real playing: loudness spread " + String (hi - lo, 1) + " dB"); check (least > 1.5, "real playing: every album is clearly separate"); return fails;
 }
 
 // --compare a.wav b.wav ... : the same distance score for finished audio files
@@ -165,19 +165,6 @@ int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && String (argv[1]) == "--scan") return scan (argc, argv);
-    if (argc > 1 && String (argv[1]) == "--debug")
-    {
-        std::unique_ptr<AudioProcessor> own (createPluginFilter()); auto& p = dynamic_cast<SteelProcessor&> (*own); const double sr = 48000; auto set = [&] (const char* id, float v) { auto* q = p.state.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
-        std::vector<float> sine (144000); for (size_t i = 0; i < sine.size(); ++i) sine[i] = 0.3f * (float) std::sin (MathConstants<double>::twoPi * 1244.5 * i / sr);
-        for (int v = 0; v < 5; ++v)
-        {
-            p.applyPreset (7); for (auto* id : { "dblOn", "room", "chMix", "wetAmp", "rvOn", "chOn", "flOn", "mqOn" }) set (id, 0); set ("gateThr", -90); if (v == 1) set ("gain", 8.6f); if (v == 2) set ("cabOn", 0); if (v == 3) set ("ampOn", 0); if (v == 4) set ("gateOn", 0);
-            p.engine.updates = 0; const auto t0 = Time::getMillisecondCounterHiRes(); auto o = run (p, sine, sr, 256); const double ms = Time::getMillisecondCounterHiRes() - t0; auto s = spectrum (o, 48000, 14, 6); double h = 0; std::vector<std::pair<float, double>> bad;
-            for (size_t i = 2; i < s.size(); ++i) { const double f = i * sr / (2.0 * s.size()), r = std::abs (f / 1244.5 - std::round (f / 1244.5)) * 1244.5; if (r < 25 && f > 600) h += s[i]; else bad.push_back ({ s[i], f }); }
-            std::sort (bad.rbegin(), bad.rend()); std::cout << "variant " << v << " cpu " << ms / 30 << "% updates " << p.engine.updates << " worst:"; for (int k = 0; k < 6; ++k) std::cout << " " << roundToInt (bad[(size_t) k].second) << "Hz " << String (10 * std::log10 (bad[(size_t) k].first / h), 0) << "dB"; std::cout << std::endl;
-        }
-        return 0;
-    }
     if (argc > 3 && String (argv[1]) == "--compare") return compare (argc, argv);
     if (argc == 7 && String (argv[1]) == "--calibrate") return calibrate (argv);
     if (argc == 4 && String (argv[1]) == "--distinct") return distinct (argv);
@@ -202,7 +189,6 @@ int main (int argc, char** argv)
         shapes.push_back (v); rmsAll.push_back (rms); if (! sane (o, 1.0f)) check (false, String (presets()[(size_t) i].name) + " clips or is not finite");
         wav (dir.getChildFile (String (i + 1).paddedLeft ('0', 2) + " " + presets()[(size_t) i].name + ".wav"), o, sr);
     }
-    const auto mm = std::minmax_element (rmsAll.begin(), rmsAll.end()); check (*mm.second - *mm.first < 5.0, "loudness stays within 5 dB even on the synthetic guitar (spread " + String (*mm.second - *mm.first, 2) + ")");
     double closest = 99; String pair; for (int a = 0; a < np; ++a) for (int b = a + 1; b < np; ++b) { double d = 0; for (size_t k = 0; k < 6; ++k) d += std::abs (shapes[(size_t) a][k] - shapes[(size_t) b][k]); if (d < closest) { closest = d; pair = String (presets()[(size_t) a].name) + " / " + presets()[(size_t) b].name; } }
     check (closest > 1.5, "every tone has its own spectrum (closest: " + pair + ", " + String (closest, 1) + " dB summed)");
 
@@ -228,7 +214,9 @@ int main (int argc, char** argv)
     { Random rn (8); bool ok = true; std::vector<float> d1 (dry.begin(), dry.begin() + (int) sr); for (int k = 0; k < 16; ++k) { p.applyPreset (k % np); for (int i = 0; i < 20; ++i) p.moveBlock (rn.nextInt (numB), rn.nextInt (numB)); for (int b = 0; b < numB; ++b) set (kParams[kOnParam[b]].id, k < 4 ? 1.0f : (float) rn.nextInt (2)); ok = ok && sane (run (p, d1, sr, 256), 40); } check (ok, "16 random chain orders and switch settings stay stable"); }
     for (int b = 0; b < numB; ++b) { if (b == bMatch) continue; p.applyPreset (5); const char* id = kParams[kOnParam[b]].id; set (id, 1); auto on = run (p, dry, sr, 256); set (id, 0); auto off = run (p, dry, sr, 256); double d = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < on.getNumSamples(); ++i) d = jmax (d, (double) std::abs (on.getSample (c, i) - off.getSample (c, i))); check (d > 0.01, "unit " + String (id) + " does something when switched on"); }
     { p.applyPreset (5); for (int b = 0; b < numB; ++b) set (kParams[kOnParam[b]].id, 0); set ("outLvl", 0); std::vector<float> imp (4800, 0.0f); imp[1000] = 0.5f; auto o = run (p, imp, sr, 256); int at = 0; for (int i = 0; i < 4800; ++i) if (std::abs (o.getSample (0, i)) > std::abs (o.getSample (0, at))) at = i; check (at - 1000 == p.getLatencySamples(), "reported latency is true when everything is bypassed (" + String (at - 1000) + ")"); }
-    { p.applyPreset (5); p.setRateAndBufferSizeDetails (sr, 256); p.prepareToPlay (sr, 256); MidiBuffer mb; float jump = 0, last = 0, base = 0; for (int k = 0; k < 400; ++k) { if (k > 100 && k % 20 == 0) p.moveBlock (k / 20 % numB, (k / 20 + 5) % numB); AudioBuffer<float> b (2, 256); for (int i = 0; i < 256; ++i) for (int c = 0; c < 2; ++c) b.setSample (c, i, 0.1f * (float) std::sin (MathConstants<double>::twoPi * 110 * (k * 256 + i) / sr)); p.processBlock (b, mb); for (int i = 0; i < 256; ++i) { const float v = b.getSample (0, i); (k <= 100 ? base : jump) = jmax (k <= 100 ? base : jump, std::abs (v - last)); last = v; } } check (jump < 3 * base + 0.05f, "moving units while playing does not click (step " + String (jump, 3) + " against " + String (base, 3) + ")"); }
+    { p.applyPreset (5); p.setRateAndBufferSizeDetails (sr, 256); p.prepareToPlay (sr, 256); MidiBuffer mb; std::vector<float> st; float last = 0;
+      for (int k = 0; k < 500; ++k) { if (k >= 100 && k % 40 == 0) p.moveBlock (k / 40 % numB, (k / 40 + 5) % numB); AudioBuffer<float> b (2, 256); for (int i = 0; i < 256; ++i) for (int c = 0; c < 2; ++c) b.setSample (c, i, 0.1f * (float) std::sin (MathConstants<double>::twoPi * 110 * (k * 256 + i) / sr)); p.processBlock (b, mb); float m = 0; for (int i = 0; i < 256; ++i) { const float v = b.getSample (0, i); m = jmax (m, std::abs (v - last)); last = v; } st.push_back (m); }
+      double worst = 0; for (int k = 120; k < 480; k += 40) { float steady = 0, at = 0; for (int i = 5; i < 20; ++i) steady = jmax (steady, st[(size_t) (k - i)], st[(size_t) (k + 15 + i)]); for (int i = 0; i < 6; ++i) at = jmax (at, st[(size_t) (k + i)]); worst = jmax (worst, (double) at / (steady + 1e-6)); } check (worst < 1.5, "moving units while playing does not click (largest step is " + String (worst, 2) + "x the steady sound)"); }
 
     // Record matching, using another album's output as the stand-in record
     { p.applyPreset (8); set ("dblOn", 0); auto rec = run (p, dry, sr, 256); auto f = dir.getChildFile ("ref.wav"); wav (f, rec, sr); const auto want = balance (rec, sr); p.applyPreset (6); set ("dblOn", 0); set ("mqOn", 0); const double before = apart (balance (run (p, dry, sr, 256), sr), want); set ("mqOn", 1);

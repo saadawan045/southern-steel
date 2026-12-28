@@ -182,6 +182,7 @@ private:
     double env = 0, gateG = 0, wetPh = 0, flPh = 0, chPh = 0, piPh = 0, dbPh = 0, dbPh2 = 0, dlSm = 0; int hold = 0; float duck = 0; bool first = true, open = false;
 
     static double lin (double dB) { return std::pow (10.0, dB / 20); }
+    static float ceiling (float x) { const float a = std::abs (x); return a <= 0.85f ? x : std::copysign (0.85f + 0.14f * std::tanh ((a - 0.85f) / 0.14f), x); }   // untouched below -1.4 dB, never over 0
     static void adv (double& ph, double inc) { if ((ph += inc) >= 1) ph -= 1; }
 
     void resetBlock (int b)
@@ -225,11 +226,9 @@ private:
         first = false;
     }
     float fadeTo = 1;
-public: int updates = 0; private:
 
     void update (bool doMatch)
     {
-        ++updates;
         const auto* q = p.data(); const auto& v = kVoices[juce::jlimit (0, 4, (int) q[ampModel])]; const auto& cv = kCabs[juce::jlimit (0, 3, (int) q[cabModel])];
         const double f6[] = { 100, 200, 400, 800, 1600, 3200 }, pos = q[micPos]; const bool m58 = q[mic] > 0.5f;
         for (int c = 0; c < 2; ++c)
@@ -270,8 +269,8 @@ public: int updates = 0; private:
         const float og = (float) lin (p[outLvl]), step = (float) (1 / (sr * 0.004));
         for (int i = 0; i < n; ++i)
         {
-            duck = juce::jlimit (0.0f, 1.0f, duck + (fadeTo > duck ? step : -step)); if (fadeTo >= 1 && duck > 1 - step) duck = 1;
-            L[i] = (float) dcOut[0] (L[i]) * og * duck; R[i] = (float) dcOut[1] (R[i]) * og * duck;
+            duck = fadeTo > duck ? juce::jmin (fadeTo, duck + step) : juce::jmax (fadeTo, duck - step);
+            L[i] = ceiling ((float) dcOut[0] (L[i]) * og * duck); R[i] = ceiling ((float) dcOut[1] (R[i]) * og * duck);
         }
     }
 

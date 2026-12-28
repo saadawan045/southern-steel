@@ -27,10 +27,11 @@ inline bool balanceOf (const float* x, int n, double sr, Curve& out)
     centre (out); return true;
 }
 
-// Difference between a goal and the current sound, smoothed so single notes do not carve notches, and kept within +-14 dB.
+// Difference between a goal and the current sound, smoothed so single notes do not carve notches, and kept within
+// +-14 dB (+8 dB in the top octave, where a cabinet has little left to boost except hiss).
 inline Curve curveFor (const Curve& goal, const Curve& now)
 {
     Curve d, s; for (size_t i = 0; i < kBands; ++i) d[i] = goal[i] - now[i];
-    for (int i = 0; i < kBands; ++i) { float a = 0, w = 0; for (int k = -1; k <= 1; ++k) if (i + k >= 0 && i + k < kBands) { const float g = k == 0 ? 2.0f : 1.0f; a += g * d[(size_t) (i + k)]; w += g; } s[(size_t) i] = juce::jlimit (-14.0f, 14.0f, a / w); }
+    for (int i = 0; i < kBands; ++i) { float a = 0, w = 0; for (int k = -1; k <= 1; ++k) if (i + k >= 0 && i + k < kBands) { const float g = k == 0 ? 2.0f : 1.0f; a += g * d[(size_t) (i + k)]; w += g; } s[(size_t) i] = juce::jlimit (-14.0f, bandHz (i) > 6000 ? 8.0f : 14.0f, a / w); }
     return s;
 }
