@@ -64,5 +64,5 @@ inline const std::vector<Preset>& presets()
     };
     return list;
 }
-// Output trims that match the presets for loudness, measured with SteelCheck.
-inline constexpr float kTrim[11] = { -6.4f,-7.2f,-7.1f,-7.1f,-6.9f,-6.9f,-8.8f,-8.1f,-7.7f,-7.7f,-7.6f };
+// Output trims that match the presets for loudness, measured with SteelCheck on two real dry takes.
+inline constexpr float kTrim[11] = { -5.9f,-7.2f,-7.8f,-8.4f,-8.7f,-8.8f,-10.5f,-9.8f,-10.2f,-10.1f,-9.3f };
