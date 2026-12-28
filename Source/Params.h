@@ -1,0 +1,58 @@
+#pragma once
+// One table drives the engine, the host parameters, the presets and the interface.
+enum P {
+    inTrim, inChan, gateThr, gateRel,
+    pqOn, pqLoF, pqLoG, pqLoQ, pqMidF, pqMidG, pqMidQ, pqHiF, pqHiG, pqHiQ,
+    mxrOn, m100, m200, m400, m800, m1k6, m3k2, mxrLvl,
+    ampModel, gain, bass, mid, treble, pres,
+    wetAmp, hotAmp, flMix, flRate, chMix,
+    cabMode, mic, micPos, room, lowCut, highCut,
+    dblOn, dblMs, outLvl, numP
+};
+
+struct ParamInfo { const char* id; const char* name; float lo, hi, def; const char* unit; const char* choices; bool log; };
+
+inline constexpr ParamInfo kParams[numP] = {
+    {"inTrim","Input",-24,24,0,"dB",nullptr,false},
+    {"inChan","Input Channel",0,2,0,"","Left|Right|Sum",false},
+    {"gateThr","Gate Threshold",-90,-20,-58,"dB",nullptr,false},
+    {"gateRel","Gate Release",10,400,60,"ms",nullptr,true},
+    {"pqOn","Parametric On",0,1,1,"","Off|On",false},
+    {"pqLoF","PQ Low Freq",40,500,110,"Hz",nullptr,true},
+    {"pqLoG","PQ Low Gain",-18,18,0,"dB",nullptr,false},
+    {"pqLoQ","PQ Low Q",0.3f,5,0.8f,"",nullptr,true},
+    {"pqMidF","PQ Mid Freq",200,3000,700,"Hz",nullptr,true},
+    {"pqMidG","PQ Mid Gain",-18,18,0,"dB",nullptr,false},
+    {"pqMidQ","PQ Mid Q",0.3f,5,0.8f,"",nullptr,true},
+    {"pqHiF","PQ High Freq",1000,10000,4000,"Hz",nullptr,true},
+    {"pqHiG","PQ High Gain",-18,18,0,"dB",nullptr,false},
+    {"pqHiQ","PQ High Q",0.3f,5,0.8f,"",nullptr,true},
+    {"mxrOn","Six Band On",0,1,1,"","Off|On",false},
+    {"m100","100 Hz",-18,18,0,"dB",nullptr,false},
+    {"m200","200 Hz",-18,18,0,"dB",nullptr,false},
+    {"m400","400 Hz",-18,18,0,"dB",nullptr,false},
+    {"m800","800 Hz",-18,18,0,"dB",nullptr,false},
+    {"m1k6","1.6 kHz",-18,18,0,"dB",nullptr,false},
+    {"m3k2","3.2 kHz",-18,18,0,"dB",nullptr,false},
+    {"mxrLvl","EQ Push",-12,18,0,"dB",nullptr,false},
+    {"ampModel","Amp",0,4,1,"","Early 80s Combo|RG100|Century 200|Late Randall|Tube Head",false},
+    {"gain","Gain",0,10,7,"",nullptr,false},
+    {"bass","Bass",0,10,5,"",nullptr,false},
+    {"mid","Mid",0,10,5,"",nullptr,false},
+    {"treble","Treble",0,10,5,"",nullptr,false},
+    {"pres","Presence",0,10,5,"",nullptr,false},
+    {"wetAmp","Flanged Amp",0,1,0,"",nullptr,false},
+    {"hotAmp","Hot Amp",0,1,0,"",nullptr,false},
+    {"flMix","Flanger Depth",0,1,0.5f,"",nullptr,false},
+    {"flRate","Flanger Rate",0.03f,5,0.12f,"Hz",nullptr,true},
+    {"chMix","Chorus",0,1,0,"",nullptr,false},
+    {"cabMode","Cabinet",0,2,0,"","Built-in|Loaded IR|Off",false},
+    {"mic","Mic",0,1,0,"","Dynamic 57|Dynamic 58",false},
+    {"micPos","Mic Position",0,10,3,"",nullptr,false},
+    {"room","Room",0,1,0.05f,"",nullptr,false},
+    {"lowCut","Low Cut",30,200,70,"Hz",nullptr,true},
+    {"highCut","High Cut",3000,16000,9000,"Hz",nullptr,true},
+    {"dblOn","Doubler",0,1,1,"","Off|On",false},
+    {"dblMs","Double Delay",5,35,17,"ms",nullptr,false},
+    {"outLvl","Output",-30,18,0,"dB",nullptr,false},
+};
