@@ -89,7 +89,7 @@ const Paint& info (int b)
         { "para eq", "PARAMETRIC EQ", rack, 0xff1c1c1c, 0xffece6d6, pointer, 0xff8f2a22, { pqLoF, pqLoG, pqLoQ, pqMidF, pqMidG, pqMidQ, pqHiF, pqHiG, pqHiQ }, { "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH" }, "Before the amp it changes how it distorts. After the amp it shapes the tone." },
         { "6 band", "SIX BAND EQ", pedal, 0xff2f5a94, 0xfff1ecdd, ribbed, 0, { m100, m200, m400, m800, m1k6, m3k2, mxrLvl }, { "100", "200", "400", "800", "1.6K", "3.2K", "VOL" }, "Boosting into the amp adds gain at that frequency." },
         { "amp", "", ampK, 0, 0, skirted, 0, { gain, bass, mid, treble, pres, ampModel, hotAmp, wetAmp, flMix, flRate }, { "GAIN", "BASS", "MIDDLE", "TREBLE", "PRESENCE", "HEAD", "HOT AMP", "FLANGED", "DEPTH", "SPEED" }, "Hot Amp and Flanged blend in a second and third amp, as on Far Beyond Driven." },
-        { "gate", "NOISE GATE", rack, 0xff34424d, 0xffeae6da, pointer, 0xff2a2a2a, { inTrim, gateThr, gateRel, inChan }, { "INPUT", "THRESHOLD", "RELEASE", "CHANNEL" }, "The gate always listens to the clean guitar, wherever it sits in the chain." },
+        { "gate", "NOISE GATE", rack, 0xff34424d, 0xffeae6da, pointer, 0xff2a2a2a, { inTrim, gateThr, gateRel, humMode, inChan }, { "INPUT", "THRESHOLD", "RELEASE", "HUM FILTER", "CHANNEL" }, "Stop playing for a moment and the hum filter finds steady noise and notches it out. Hum + Squeal also catches a lone, loud, steady whistle." },
         { "flanger", "FLANGER", pedal, 0xff8d8b85, 0xff171615, skirted, 0, { fpRate, fpDepth, fpFb, fpMix }, { "SPEED", "WIDTH", "REGEN", "MIX" }, "After the amp it sweeps the distortion. Before the amp it is subtler." },
         { "cab", "", cabK, 0xff1f1e1d, 0xff161514, skirted, 0, { micPos, room, lowCut, highCut, outLvl, cabModel, cabMode, mic }, { "OFF CENTRE", "ROOM", "LOW CUT", "HIGH CUT", "OUTPUT", "CABINET", "SOURCE", "MIC" }, "You can also drag the microphone across the speaker in the picture." },
         { "match", "RECORD MATCH", rack, 0xff9c9a93, 0xff161514, skirted, 0, { mqAmt }, { "AMOUNT" }, "Load a clip of the record, then play the same riff." },
@@ -334,7 +334,7 @@ struct Unit : Component, SettableTooltipClient
     {
         const auto k = info (block).kind; const int n = (int) info (block).ids.size(); const float W = (float) getWidth() - 12, H = (float) getHeight() - 44;
         if (k == pedal) { const float w = block == bSix ? 440.0f : n == 4 ? 420.0f : n == 3 ? 340.0f : 280.0f; return Rectangle<float> (0, 0, W, H).withSizeKeepingCentre (w, block == bSix ? 350.0f : 372.0f); }
-        if (k == rack) return Rectangle<float> (0, 0, W, H).withSizeKeepingCentre (W, block == bPq || block == bMatch ? 372.0f : 230.0f);
+        if (k == rack) return Rectangle<float> (0, 0, W, H).withSizeKeepingCentre (W, block == bPq || block == bMatch ? 372.0f : block == bGate ? 262.0f : 230.0f);
         return Rectangle<float> (0, 0, W, H).withSizeKeepingCentre (W, 372);
     }
     void show (int b)
@@ -358,6 +358,7 @@ struct Unit : Component, SettableTooltipClient
         else if (block == bMatch)  { controls[0]->setBounds (b.getRight() - 128, b.getY() + 130, 104, 120); ref.setBounds (b.getX() + 30, b.getBottom() - 46, 126, 30); learn.setBounds (b.getX() + 164, b.getBottom() - 46, 96, 30); album.setBounds (b.getX() + 268, b.getBottom() - 46, 126, 30); }
         else if (block == bAmp)    { lay (0, 5, b.getX() + 24, b.getY() + 66, 92, 124, 5); controls[5]->setBounds (b.getX() + 24, b.getY() + 212, 138, 124); lay (6, 10, b.getX() + 162, b.getY() + 212, 80, 124, 4); }
         else if (block == bCab)    { lay (0, 5, b.getX() + 24, b.getY() + 66, 92, 124, 5); lay (5, 8, b.getX() + 30, b.getY() + 204, 150, 82, 3); ir.setBounds (b.getCentreX() - 95, b.getY() + 296, 190, 30); }
+        else if (block == bGate)   { lay (0, 3, b.getX() + 28, b.getY() + 62, 92, 138, 3); lay (3, 5, b.getX() + 306, b.getY() + 62, 94, 100, 2); }
         else if (k == rack)        lay (0, n, b.getX() + (b.getWidth() - n * 112) / 2, b.getY() + 62, 112, 138, n);
         else if (n == 4)           lay (0, 4, b.getX() + 18, b.getY() + 74, 96, 132, 4);
         else if (n == 3)           lay (0, 3, b.getX() + 20, b.getY() + 74, 100, 132, 3);
@@ -379,6 +380,7 @@ struct Unit : Component, SettableTooltipClient
             if (block == bPq) for (int i = 0; i < 3; ++i) { const float y = r.getY() + 47 + i * 104; g.setColour (k.withAlpha (0.8f)); g.fillRect (r.getX() + 30, y, r.getWidth() - 60, 1.2f); g.setFont (silk (20)); g.drawText (i == 0 ? "LOW" : i == 1 ? "MID" : "HIGH", Rectangle<float> (r.getX() + 34, y + 36, 80, 30), Justification::centredLeft); }
             else if (block == bMatch) chart (g, { r.getX() + 30, r.getY() + 50, 348, 262 });
             else { g.setColour (k.withAlpha (0.8f)); g.fillRect (r.getX() + 30, r.getY() + 48, r.getWidth() - 60, 1.2f); }
+            if (block == bGate) { const Rectangle<float> t (r.getX() + 32, r.getBottom() - 46, r.getWidth() - 64, 26); tape (g, t, kTape, 8); g.setColour (kBlack); g.setFont (hand (17)); g.drawFittedText (humText(), t.reduced (8, 0).toNearestInt(), Justification::centredLeft, 1, 0.7f); }
         }
         else
         {
@@ -386,6 +388,11 @@ struct Unit : Component, SettableTooltipClient
             g.setColour (k); g.setFont (silk (22)); g.drawText (f.kind == ampK ? String (a.name).toUpperCase() : String ("CABINET / MICROPHONE"), p.withTrimmedLeft (22).withHeight (44), Justification::centredLeft); g.fillRect (p.getX() + 20, p.getY() + 45, p.getWidth() - 40, 1.4f);
             if (f.kind == ampK) g.fillRect (p.getX() + 20, p.getY() + 188, p.getWidth() - 40, 1.4f); else { const auto nm = proc.irName(); if (nm.isNotEmpty()) { g.setFont (silk (14)); g.drawFittedText ("IR: " + nm, p.withTop (p.getBottom() - 22).withHeight (18).toNearestInt(), Justification::centred, 1); } }
         }
+    }
+    String humText() const
+    {
+        if (val (proc, humMode) < 0.5f) return "hum filter off"; std::vector<int> hz; for (int i = 0; i < HumHunter::slots; ++i) if (proc.engine.hum.depth[(size_t) i] > 0) hz.push_back (roundToInt (proc.engine.hum.freq[(size_t) i].load()));
+        if (hz.empty()) return "listening... no hum found"; std::sort (hz.begin(), hz.end()); String s ("cutting "); for (size_t i = 0; i < hz.size() && i < 7; ++i) s << (i ? ", " : "") << hz[i]; return s + (hz.size() > 7 ? "... Hz" : " Hz");
     }
     void chart (Graphics& g, Rectangle<float> r)      // pen on chart paper
     {
@@ -426,14 +433,18 @@ struct SteelEditor : AudioProcessorEditor, private Timer
         if (shown != proc.album()) changed(); double h = 0; for (int i = 0; i < numP; ++i) h = h * 1.000123 + val (proc, i) * (i + 1); for (int i = 0; i < numB; ++i) h += proc.blockAt (i) * (i + 3.7) * 1000; for (auto c : proc.curve) h = h * 1.01 + c;
         if (h != last) { last = h; chain.repaint(); stage.repaint(); if (unit.block == bMatch || unit.block == bAmp) unit.refresh(); }
         if (unit.block == bMatch && (proc.isLearning() || was)) unit.refresh(); was = proc.isLearning(); meters.tick();
+        if (unit.block == bGate) if (const auto t = unit.humText(); t != humShown) { humShown = t; unit.repaint(); }
+        if (const int f = proc.engine.faults.load() * 100 + proc.engine.resting.load(); f != faultShown) { faultShown = f; repaint (770, 72, 164, 30); }
     }
     void paint (Graphics& g) override
     {
-        g.drawImageAt (room, 0, 0); const auto& p = presets()[(size_t) proc.album()];       // index card: what is actually known about this record's rig
+        g.drawImageAt (room, 0, 0);
+        if (const int n = proc.engine.faults.load(); n > 0) { const Rectangle<float> t (776, 74, 150, 22); tape (g, t, kTape, 5); const int b = jlimit (0, numB - 1, proc.engine.lastFault.load()); g.setColour (kMarker); g.setFont (hand (15)); g.drawFittedText (String (info (b).name) + (proc.engine.resting.load() > 0 ? " resting" : " recovered") + (n > 1 ? " x" + String (n) : String()), t.toNearestInt(), Justification::centred, 1, 0.7f); }
+        const auto& p = presets()[(size_t) proc.album()];       // index card: what is actually known about this record's rig
         g.saveState(); g.addTransform (AffineTransform::rotation (-0.014f, 1060, 470)); const Rectangle<float> r (956, 400, 208, 148); auto q = boxPath (r); shadow (g, q, 5); g.setColour (Colour (0xfff0ead9)); g.fillPath (q); g.setColour (Colour (0xff6e8fa8).withAlpha (0.35f)); for (float y = 442; y < 545; y += 15) g.fillRect (r.getX(), y, r.getWidth(), 1.0f); g.setColour (kMarker.withAlpha (0.5f)); g.fillRect (r.getX(), 427.0f, r.getWidth(), 1.2f); rub (g, q, 0.6f);
         g.setColour (kMarker); g.setFont (typed (13)); g.drawFittedText (String (p.evidence), Rectangle<int> (964, 407, 194, 18), Justification::centredLeft, 1, 0.7f); g.setColour (kBlack); g.setFont (typed (13.5f)); g.drawFittedText (p.note, Rectangle<int> (964, 430, 194, 114), Justification::topLeft, 7, 0.85f); g.restoreState();
     }
-    SharedResourcePointer<Grain> grainOwner; SteelProcessor& proc; Look look; TooltipWindow tips { this, 600 }; Chain chain; Stage stage; Unit unit; Setlist list; Meters meters; TextButton reset { "Reset tone" }; Image room; int shown = -1; double last = -1; bool was = false;
+    SharedResourcePointer<Grain> grainOwner; SteelProcessor& proc; Look look; TooltipWindow tips { this, 600 }; Chain chain; Stage stage; Unit unit; Setlist list; Meters meters; TextButton reset { "Reset tone" }; Image room; int shown = -1, faultShown = 0; double last = -1; bool was = false; String humShown;
 };
 }
 AudioProcessorEditor* SteelProcessor::createEditor() { return new SteelEditor (*this); }

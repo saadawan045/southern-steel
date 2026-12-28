@@ -3,10 +3,11 @@
 #include "Match.h"
 #include "Presets.h"
 
-class SteelProcessor : public juce::AudioProcessor, private juce::Timer
+class SteelProcessor : public juce::AudioProcessor, private juce::Timer, private juce::Thread
 {
 public:
     SteelProcessor();
+    ~SteelProcessor() override { stopThread (4000); }
     void prepareToPlay (double, int) override;
     void releaseResources() override {}
     void reset() override { engine.reset(); conv.reset(); }
@@ -51,6 +52,8 @@ public:
     std::atomic<float> inPeak { 0 }, outPeak { 0 };
     Engine engine;
 private:
+    void run() override { while (! threadShouldExit()) { if (! isNonRealtime() && engine.hum.due()) hunt(); wait (60); } }
+    void hunt() { engine.hum.analyse (raw[gateThr]->load(), raw[humMode]->load() > 1.5f); }
     void timerCallback() override { if (engine.capturePos.load() >= (int) engine.capture.size()) finishLearning(); }
     void setOrder (unsigned long long);
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();

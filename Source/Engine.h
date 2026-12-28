@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_dsp/juce_dsp.h>
 #include "Params.h"
+#include "HumHunter.h"
 #include <array>
 #include <cmath>
 #include <complex>
@@ -139,6 +140,12 @@ public:
     static constexpr int sub = 32;
     using Params = std::array<float, numP>;
     std::array<std::atomic<float>, kBands> bandGain {};       // written by the message thread
+    HumHunter hum;
+
+    // Health. A unit that produces an invalid or runaway signal is silenced and restarted on its own; if it keeps
+    // failing it is rested for a few seconds while the rest of the rig plays on.
+    std::atomic<int> faults { 0 }, lastFault { -1 }, resting { 0 }, testFault { -1 };
+
     std::vector<float> capture; std::atomic<int> capturePos { -1 };   // -1 idle, otherwise samples recorded
 
     void prepare (double sampleRate)
@@ -152,14 +159,14 @@ public:
         ampLat = juce::roundToInt (os[0]->getLatencyInSamples()); drLat = juce::roundToInt (drOs->getLatencyInSamples());
         auto len = [this] (double s) { return (int) (sr * s) + 8; };
         for (int c = 0; c < 2; ++c) { wetD[c].prepare (len (0.02)); flD[c].prepare (len (0.02)); chD[c].prepare (len (0.03)); rmD[c].prepare (len (0.06)); piD[c].prepare (len (0.09)); dlD[c].prepare (len (0.95)); ampBy[c].prepare (64); drBy[c].prepare (64); }
-        dbl.prepare (len (0.05));
+        dbl.prepare (len (0.05)); hum.prepare (sr); for (auto& c : notchDepth) c = 0; for (auto& r : rest) r = 0; for (auto& s : strikes) s = 0; resting = 0;
         capture.assign ((size_t) (sr * 10), 0.0f); capturePos = -1;
         reverb.setSampleRate (sr); reset();
     }
     void reset()
     {
         for (int b = 0; b < numB; ++b) resetBlock (b);
-        env = 0; gateG = 0; hold = 0; open = false; duck = 0; first = true;
+        for (auto& f : notch) f.reset(); env = 0; gateG = 0; hold = 0; open = false; duck = 0; first = true;
     }
     int latency() const { return ampLat + drLat; }
 
@@ -226,6 +233,24 @@ private:
         first = false;
     }
     float fadeTo = 1;
+    std::array<Biquad, HumHunter::slots> notch; std::array<float, HumHunter::slots> notchHz {}, notchDepth {};
+    std::array<int, numB> rest {}, strikes {}; int calm = 0;
+
+    static bool healthy (const float* x, int n) { float m = 0; for (int i = 0; i < n; ++i) { const float a = std::abs (x[i]); if (! (a < 1.0e4f)) return false; m = juce::jmax (m, a); } return m < 1.0e4f; }
+    void fault (int b, Sig& s)
+    {
+        for (int c = 0; c < 2; ++c) std::fill_n (s.c[c], s.n, 0.0f);
+        resetBlock (b); duck = 0;                                  // everything after a fault fades back in
+        if (++strikes[(size_t) b] >= 3) { rest[(size_t) b] = (int) (sr * 5); strikes[(size_t) b] = 0; }
+        calm = 0; faults.fetch_add (1); lastFault = b;
+    }
+    void poison (int b)                                            // test hook: corrupts a unit's memory from the inside
+    {
+        const double bad = std::numeric_limits<double>::quiet_NaN();
+        switch (b) { case bPitch: piD[0].push ((float) bad); piD[0].buf.assign (piD[0].buf.size(), (float) bad); break; case bWah: waBp[0].z1 = bad; break; case bDrive: drLp[0].z1 = bad; break; case bPq: pq[0][1].z1 = bad; break; case bSix: six[0][2].z1 = 1e30; break; case bAmp: amps[0][0].l1.z1 = bad; break;
+            case bGate: gateG = bad; break; case bFlanger: std::fill (flD[0].buf.begin(), flD[0].buf.end(), (float) bad); break; case bCab: cab[0][4].z1 = bad; break; case bMatch: match[0][7].z1 = bad; break; case bChorus: std::fill (chD[1].buf.begin(), chD[1].buf.end(), 1e20f); break;
+            case bDelay: std::fill (dlD[0].buf.begin(), dlD[0].buf.end(), (float) bad); break; case bReverb: { float l[8], r[8]; std::fill_n (l, 8, (float) bad); std::fill_n (r, 8, (float) bad); reverb.processStereo (l, r, 8); break; } case bDouble: std::fill (dbl.buf.begin(), dbl.buf.end(), (float) bad); break; default: break; }
+    }
 
     void update (bool doMatch)
     {
@@ -253,18 +278,28 @@ private:
     void chunk (const float* in, float* L, float* R, int n, const Params& t, unsigned long long ord, juce::dsp::Convolution* conv)
     {
         smooth (t, ord, n);
-        float gate[sub]; const double ig = lin (p[inTrim]), thr = lin (p[gateThr]), thrLo = thr * 0.6;
+        if (const int f = testFault.exchange (-1); f >= 0) poison (f);
+        if ((calm += n) > sr) { calm = 0; for (auto& k : strikes) k = 0; }
+        int down = 0; for (auto& r : rest) if (r > 0) { r -= n; ++down; } resting = down;
+        float gate[sub], clean[sub]; const double ig = lin (p[inTrim]), thr = lin (p[gateThr]), thrLo = thr * 0.6;
         const double rel = std::exp (-1 / (sr * 0.008)), att = 1 - std::exp (-1 / (sr * 0.0008)), gr = 1 - std::exp (-1 / (sr * 0.001 * p[gateRel] * 0.4));
+        for (int i = 0; i < n; ++i) clean[i] = std::isfinite (in[i]) ? juce::jlimit (-8.0f, 8.0f, (float) (in[i] * ig)) : 0.0f;
+        hum.push (clean, n); dehum (clean, n);
+        if (! std::isfinite (env) || ! std::isfinite (gateG)) { env = 0; gateG = 0; faults.fetch_add (1); lastFault = bGate; }
         for (int i = 0; i < n; ++i)                   // the gate always listens to the clean guitar, wherever it acts
         {
-            const double x = std::isfinite (in[i]) ? in[i] * ig : 0.0;
+            const double x = clean[i];
             env = juce::jmax (std::abs (x), env * rel);
             if (env > thr) { open = true; hold = (int) (sr * 0.012); }
             else if (env < thrLo) { if (hold > 0) --hold; else open = false; }
             gateG += (open ? 1.0 - gateG : -gateG) * (open ? att : gr); gate[i] = (float) gateG; L[i] = (float) x;
         }
         Sig s { { L, R }, n, false };
-        for (int i = 0; i < numB; ++i) run (slotOf (order, i), s, gate, conv);
+        for (int i = 0; i < numB; ++i)
+        {
+            const int b = slotOf (order, i); run (b, s, gate, conv);
+            if (! healthy (s.c[0], n) || (s.st && ! healthy (s.c[1], n))) fault (b, s);
+        }
         s.widen();
         const float og = (float) lin (p[outLvl]), step = (float) (1 / (sr * 0.004));
         for (int i = 0; i < n; ++i)
@@ -274,9 +309,25 @@ private:
         }
     }
 
+    void dehum (float* x, int n)
+    {
+        const bool off = p[humMode] < 0.5f; const float k = (float) (1 - std::exp (-n / (sr * 0.06)));
+        for (size_t i = 0; i < HumHunter::slots; ++i)
+        {
+            const float f = hum.freq[i].load (std::memory_order_relaxed); float want = off ? 0.0f : hum.depth[i].load (std::memory_order_relaxed);
+            if (std::abs (f - notchHz[i]) > 0.02f) { if (notchDepth[i] < 0.05f || std::abs (f - notchHz[i]) < 0.01f * notchHz[i]) { notchHz[i] = f; } else want = 0; }   // fade out before jumping elsewhere
+            const float d = want - notchDepth[i]; if (notchDepth[i] == 0 && want == 0) continue;
+            notchDepth[i] = std::abs (d) < 0.02f ? want : notchDepth[i] + k * d;
+            if (notchDepth[i] == 0) { notch[i].reset(); continue; }
+            notch[i].peak (sr, notchHz[i], -notchDepth[i], 28.0 * std::pow (10.0, notchDepth[i] / 40));      // Q rises with depth, so the slot stays narrow
+            for (int s = 0; s < n; ++s) x[s] = (float) notch[i] (x[s]);
+            if (! std::isfinite (notch[i].z1)) { notch[i].reset(); std::fill_n (x, n, 0.0f); }
+        }
+    }
+
     void run (int b, Sig& s, const float* gate, juce::dsp::Convolution* conv)
     {
-        const bool on = p[(size_t) kOnParam[b]] > 0.5f; const int n = s.n;
+        const bool on = p[(size_t) kOnParam[b]] > 0.5f && rest[(size_t) b] <= 0; const int n = s.n;
         if (! on)
         {
             // Oversampled blocks keep their delay when off, so the reported latency stays true.

@@ -10,7 +10,7 @@ enum P {
     dblOn, dblMs, outLvl,
     gateOn, ampOn, cabOn, cabModel,
     whOn, whPitch, whMix, waOn, waPos, waRes, drOn, drDrive, drTone, drLevel,
-    flOn, fpRate, fpDepth, fpFb, fpMix, mqOn, mqAmt, chOn, chRate, dlOn, dlTime, dlFb, dlMix, rvOn, rvSize, rvMix,
+    flOn, fpRate, fpDepth, fpFb, fpMix, mqOn, mqAmt, chOn, chRate, dlOn, dlTime, dlFb, dlMix, rvOn, rvSize, rvMix, humMode,
     numP
 };
 
@@ -89,6 +89,7 @@ inline constexpr ParamInfo kParams[numP] = {
     {"rvOn","Reverb On",0,1,0,"","Off|On",false},
     {"rvSize","Reverb Size",0,1,0.4f,"",nullptr,false},
     {"rvMix","Reverb Mix",0,1,0.15f,"",nullptr,false},
+    {"humMode","Hum Filter",0,2,1,"","Off|Hum|Hum + Squeal",false},
 };
 
 // Movable blocks of the signal chain. An order is packed four bits per slot so the audio thread reads it in one go.

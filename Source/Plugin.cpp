@@ -26,7 +26,7 @@ AudioProcessorValueTreeState::ParameterLayout SteelProcessor::layout()
 
 SteelProcessor::SteelProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", AudioChannelSet::stereo()).withOutput ("Output", AudioChannelSet::stereo())),
-      state (*this, nullptr, "SouthernSteel", layout())
+      juce::Thread ("Southern Steel hum filter"), state (*this, nullptr, "SouthernSteel", layout())
 {
     for (int i = 0; i < numP; ++i) raw[(size_t) i] = state.getRawParameterValue (kParams[i].id);
     state.state.setProperty ("album", 4, nullptr);
@@ -41,11 +41,11 @@ bool SteelProcessor::isBusesLayoutSupported (const BusesLayout& b) const
 
 void SteelProcessor::prepareToPlay (double sr, int block)
 {
-    maxBlock = jmax (32, block);
+    stopThread (4000); maxBlock = jmax (32, block);
     mono.assign ((size_t) maxBlock, 0); l = r = mono;
     rate = sr; learning = false; stopTimer(); engine.prepare (sr);
     conv.prepare ({ sr, (uint32) Engine::sub, 2 });
-    setLatencySamples (engine.latency());
+    setLatencySamples (engine.latency()); startThread (Priority::low);
 }
 
 void SteelProcessor::processBlock (AudioBuffer<float>& buf, MidiBuffer&)
@@ -72,6 +72,7 @@ void SteelProcessor::processBlock (AudioBuffer<float>& buf, MidiBuffer&)
         buf.copyFrom (0, o, l.data(), n); buf.copyFrom (1, o, r.data(), n);
         po = jmax (po, buf.getMagnitude (o, n));
     }
+    if (isNonRealtime() && engine.hum.due()) hunt();             // renders must not depend on thread timing
     inPeak = jmax (pi, inPeak.load() * 0.93f); outPeak = jmax (po, outPeak.load() * 0.93f);
 }
 
@@ -80,7 +81,7 @@ void SteelProcessor::applyPreset (int n)
     if (! isPositiveAndBelow (n, (int) presets().size())) return;
     for (int i = 0; i < numP; ++i)
     {
-        if (i == inTrim || i == inChan || i == cabMode) continue;   // these belong to the player's setup, not the album
+        if (i == inTrim || i == inChan || i == cabMode || i == humMode) continue;   // these belong to the player's setup, not the album
         auto* q = state.getParameter (kParams[i].id);
         q->beginChangeGesture(); q->setValueNotifyingHost (q->convertTo0to1 (presetValue (n, i))); q->endChangeGesture();
     }
