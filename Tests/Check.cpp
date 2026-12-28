@@ -102,7 +102,7 @@ int main (int argc, char** argv)
     p.applyPreset (5); { auto a = run (p, di, sr, 512), b = run (p, di, sr, 512, true); check (sane (a) && sane (b), "varying block sizes stay finite"); }
     for (double r : { 44100.0, 96000.0, 192000.0 }) check (sane (run (p, guitar (r), r, 128), 1.2f), "runs at " + String (r, 0) + " Hz, latency " + String (p.getLatencySamples()));
     { std::vector<float> q (di.size()); Random rn (1); for (auto& x : q) x = 0.0003f * (rn.nextFloat() * 2 - 1); auto o = run (p, q, sr, 256); check (db (o.getRMSLevel (0, 0, o.getNumSamples())) < -80, "gate silences hiss at -70 dBFS"); }
-    { auto bad = di; bad[1000] = std::numeric_limits<float>::quiet_NaN(); bad[2000] = std::numeric_limits<float>::infinity(); check (sane (run (p, bad, sr, 256)), "recovers from invalid input samples"); }
+    { auto bad = di; bad[1000] = std::numeric_limits<float>::quiet_NaN(); bad[2000] = std::numeric_limits<float>::infinity(); check (sane (run (p, bad, sr, 256)), "recovers from invalid input samples"); check (std::isfinite (p.inPeak.load()), "input meter recovers too"); }
     { Random rn (5); bool ok = true; for (int k = 0; k < 12; ++k) { for (int i = 0; i < numP; ++i) if (i != cabMode) p.state.getParameter (kParams[i].id)->setValueNotifyingHost (rn.nextFloat()); std::vector<float> shortDi (di.begin(), di.begin() + (int) sr); ok = ok && sane (run (p, shortDi, sr, 256), 40); } check (ok, "random knob settings stay stable"); }
 
     { p.applyPreset (6); set ("gain", 3.3f); MemoryBlock m; p.getStateInformation (m); p.applyPreset (0); p.setStateInformation (m.getData(), (int) m.getSize()); check (p.album() == 6 && std::abs (p.state.getRawParameterValue ("gain")->load() - 3.3f) < 0.01f, "saved projects restore the album and edited knobs"); }

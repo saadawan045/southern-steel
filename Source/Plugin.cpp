@@ -17,7 +17,7 @@ AudioProcessorValueTreeState::ParameterLayout SteelProcessor::layout()
         if (k.choices) { out.add (std::make_unique<AudioParameterChoice> (ParameterID (k.id, 1), k.name, StringArray::fromTokens (k.choices, "|", ""), (int) def)); continue; }
         NormalisableRange<float> range (k.lo, k.hi);
         if (k.log) range.setSkewForCentre (std::sqrt (k.lo * k.hi));
-        const float hi = k.hi;
+        const float hi = jmax (std::abs (k.lo), std::abs (k.hi));
         out.add (std::make_unique<AudioParameterFloat> (ParameterID (k.id, 1), k.name, range, def,
             AudioParameterFloatAttributes().withLabel (k.unit).withStringFromValueFunction ([hi] (float v, int) { return String (v, hi > 100 ? 0 : hi > 5 ? 1 : 2); })));
     }
@@ -64,6 +64,7 @@ void SteelProcessor::processBlock (AudioBuffer<float>& buf, MidiBuffer&)
         for (int i = 0; i < n; ++i)
         {
             mono[(size_t) i] = src == 0 ? a[i] : src == 1 ? b[i] : 0.5f * (a[i] + b[i]);
+            if (! std::isfinite (mono[(size_t) i])) mono[(size_t) i] = 0;   // one bad sample must not stick in the meter
             pi = jmax (pi, std::abs (mono[(size_t) i]));
         }
         engine.process (mono.data(), l.data(), r.data(), n, t, irReady ? &conv : nullptr);
@@ -152,7 +153,7 @@ struct Control : Component
             slider.setTextBoxStyle (Slider::TextBoxBelow, false, 64, 16); slider.setTitle (kParams[i].name);
             addAndMakeVisible (slider);
             sliderA = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (p.state, kParams[i].id, slider);
-            slider.setTextValueSuffix (String (kParams[i].unit).isEmpty() ? String() : " " + String (kParams[i].unit));
+            slider.setTextValueSuffix (vertical || String (kParams[i].unit).isEmpty() ? String() : " " + String (kParams[i].unit));
             slider.setDoubleClickReturnValue (true, kParams[i].def);
         }
     }
@@ -204,14 +205,14 @@ struct SteelEditor : AudioProcessorEditor, private Timer
     {
         panels.push_back ({ title, area, ids });
         auto b = area.reduced (6, 4).withTrimmedTop (20); const int rows = ((int) ids.size() + cols - 1) / cols;
-        const int w = b.getWidth() / cols, h = b.getHeight() / rows;
+        const int w = vertical ? 45 : b.getWidth() / cols, h = b.getHeight() / rows;
         for (int i = 0; i < (int) ids.size(); ++i)
         {
             const bool choice = kParams[ids[(size_t) i]].choices != nullptr;
             auto* c = controls.add (new Control (proc, ids[(size_t) i], names[i], vertical && ! choice));
             addAndMakeVisible (c);
             const bool wide = ids[(size_t) i] == inChan;
-            c->setBounds (b.getX() + (i % cols) * w, b.getY() + (i / cols) * h, wide ? w * 2 : w, h);
+            c->setBounds (b.getX() + (i % cols) * w, b.getY() + (i / cols) * h, wide ? w * 2 : vertical && choice ? b.getWidth() - 7 * w : w, h);
         }
     }
     void step (int d) { const int n = (int) presets().size(); albums.setSelectedId ((proc.album() + d + n) % n + 1); }

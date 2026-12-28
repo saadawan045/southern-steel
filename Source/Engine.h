@@ -75,7 +75,7 @@ struct AmpPath
         tightF.hp (sr, v.tight, 0.6);      pre.peak (sr, v.preF, v.preDb, 0.6);
         l1.lp (sr, v.lp1, 0.6);            dc.hp (sr, 35, 0.707);
         l2.lp (sr, v.lp2, 0.6);            dc2.hp (sr, 25, 0.707);
-        lo.shelf (sr, v.bassF * 1.6, 6 + (p[bass] - 5) * 2.2 + extraBass, false);
+        lo.shelf (sr, v.bassF * 1.6, 7.5 + (p[bass] - 5) * 2.2 + extraBass, false);
         mi.peak (sr, v.midF, (p[mid] - 5) * 2.8, 0.65);
         hi.shelf (sr, v.trebF, (p[treble] - 5) * 1.5 - 1.5, true);
         prs.peak (sr, 4200, (p[pres] - 5) * 1.1, 0.8);
@@ -195,7 +195,7 @@ private:
         cab[0].hp   (sr, 72, 0.9);
         cab[1].peak (sr, 125, 8.0, 0.75);
         cab[2].peak (sr, 430, -3.5, 0.9);
-        cab[3].peak (sr, 1500, 1.5, 1.0);
+        cab[3].peak (sr, 1450, -3.5, 0.7);
         cab[4].peak (sr, 2600, 2.5, 1.2);
         cab[5].peak (sr, m58 ? 3900 : 4600, m58 ? 0.5 : 2.0, 2.0);
         cab[6].peak (sr, 5700, -5, 3.5);
