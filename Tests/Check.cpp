@@ -165,6 +165,19 @@ int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && String (argv[1]) == "--scan") return scan (argc, argv);
+    if (argc > 1 && String (argv[1]) == "--debug")
+    {
+        std::unique_ptr<AudioProcessor> own (createPluginFilter()); auto& p = dynamic_cast<SteelProcessor&> (*own); const double sr = 48000; auto set = [&] (const char* id, float v) { auto* q = p.state.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        std::vector<float> sine (144000); for (size_t i = 0; i < sine.size(); ++i) sine[i] = 0.3f * (float) std::sin (MathConstants<double>::twoPi * 1244.5 * i / sr);
+        for (int v = 0; v < 5; ++v)
+        {
+            p.applyPreset (7); for (auto* id : { "dblOn", "room", "chMix", "wetAmp", "rvOn", "chOn", "flOn", "mqOn" }) set (id, 0); set ("gateThr", -90); if (v == 1) set ("gain", 8.6f); if (v == 2) set ("cabOn", 0); if (v == 3) set ("ampOn", 0); if (v == 4) set ("gateOn", 0);
+            p.engine.updates = 0; const auto t0 = Time::getMillisecondCounterHiRes(); auto o = run (p, sine, sr, 256); const double ms = Time::getMillisecondCounterHiRes() - t0; auto s = spectrum (o, 48000, 14, 6); double h = 0; std::vector<std::pair<float, double>> bad;
+            for (size_t i = 2; i < s.size(); ++i) { const double f = i * sr / (2.0 * s.size()), r = std::abs (f / 1244.5 - std::round (f / 1244.5)) * 1244.5; if (r < 25 && f > 600) h += s[i]; else bad.push_back ({ s[i], f }); }
+            std::sort (bad.rbegin(), bad.rend()); std::cout << "variant " << v << " cpu " << ms / 30 << "% updates " << p.engine.updates << " worst:"; for (int k = 0; k < 6; ++k) std::cout << " " << roundToInt (bad[(size_t) k].second) << "Hz " << String (10 * std::log10 (bad[(size_t) k].first / h), 0) << "dB"; std::cout << std::endl;
+        }
+        return 0;
+    }
     if (argc > 3 && String (argv[1]) == "--compare") return compare (argc, argv);
     if (argc == 7 && String (argv[1]) == "--calibrate") return calibrate (argv);
     if (argc == 4 && String (argv[1]) == "--distinct") return distinct (argv);

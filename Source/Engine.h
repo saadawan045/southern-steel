@@ -225,9 +225,11 @@ private:
         first = false;
     }
     float fadeTo = 1;
+public: int updates = 0; private:
 
     void update (bool doMatch)
     {
+        ++updates;
         const auto* q = p.data(); const auto& v = kVoices[juce::jlimit (0, 4, (int) q[ampModel])]; const auto& cv = kCabs[juce::jlimit (0, 3, (int) q[cabModel])];
         const double f6[] = { 100, 200, 400, 800, 1600, 3200 }, pos = q[micPos]; const bool m58 = q[mic] > 0.5f;
         for (int c = 0; c < 2; ++c)
