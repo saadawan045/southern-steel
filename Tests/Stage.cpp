@@ -88,8 +88,8 @@ int rateTests (const char* path, double at)
 int profile (const char* path)
 {
     { auto t = [] (const char* n, auto f) { const auto a = Time::getMillisecondCounterHiRes(); f(); std::cout << "      " << n << ": " << String (Time::getMillisecondCounterHiRes() - a, 0) << " ms" << std::endl; }; Rig g;
-      t ("first image", [] { Image i (Image::ARGB, 64, 64, true); Graphics q (i); q.fillAll (Colours::red); }); t ("default font", [] { Font f (FontOptions (12.0f)); f.getTypefacePtr(); }); for (auto* n : { "Franklin Gothic Medium", "Ink Free", "Courier New", "Georgia" }) t (n, [n] { Font f (FontOptions (n, 12.0f, 0)); f.getTypefacePtr(); });
-      t ("first text", [] { Image i (Image::ARGB, 64, 64, true); Graphics q (i); q.drawText ("abc", 0, 0, 60, 20, Justification::left); }); std::unique_ptr<AudioProcessorEditor> e; t ("editor", [&] { e.reset (g.p.createEditor()); }); e.reset(); t ("editor again", [&] { e.reset (g.p.createEditor()); }); }
+      t ("default font", [] { Font f (FontOptions (12.0f)); f.getTypefacePtr(); }); for (auto* n : { "Franklin Gothic Medium", "Ink Free", "Courier New", "Georgia" }) t (n, [n] { Font f (FontOptions (n, 12.0f, 0)); f.getTypefacePtr(); });
+      std::unique_ptr<AudioProcessorEditor> e; t ("editor", [&] { e.reset (g.p.createEditor()); }); e.reset(); t ("editor again", [&] { e.reset (g.p.createEditor()); }); }
     const auto dry = load (path, 106, 8); SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_HIGHEST); const double sr = 48000; AudioBuffer<float> b (2, 64);
     for (int w = 0; w < 6; ++w)
     {
