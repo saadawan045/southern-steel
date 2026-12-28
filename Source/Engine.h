@@ -75,10 +75,10 @@ struct AmpPath
         tightF.hp (sr, v.tight, 0.6);      pre.peak (sr, v.preF, v.preDb, 0.6);
         l1.lp (sr, v.lp1, 0.6);            dc.hp (sr, 35, 0.707);
         l2.lp (sr, v.lp2, 0.6);            dc2.hp (sr, 25, 0.707);
-        lo.shelf (sr, v.bassF * 1.6, (p[bass] - 5) * 2.4 + extraBass, false);
+        lo.shelf (sr, v.bassF * 1.6, 6 + (p[bass] - 5) * 2.2 + extraBass, false);
         mi.peak (sr, v.midF, (p[mid] - 5) * 2.8, 0.65);
-        hi.shelf (sr, v.trebF, (p[treble] - 5) * 2.2, true);
-        prs.peak (sr, 4200, (p[pres] - 5) * 1.5, 0.8);
+        hi.shelf (sr, v.trebF, (p[treble] - 5) * 1.5 - 1.5, true);
+        prs.peak (sr, 4200, (p[pres] - 5) * 1.1, 0.8);
     }
     inline double operator() (double x)
     {
@@ -193,13 +193,13 @@ private:
 
         const double pos = q[micPos]; const bool m58 = q[mic] > 0.5f;
         cab[0].hp   (sr, 72, 0.9);
-        cab[1].peak (sr, 118, 3.5, 1.3);
+        cab[1].peak (sr, 125, 8.0, 0.75);
         cab[2].peak (sr, 430, -3.5, 0.9);
         cab[3].peak (sr, 1500, 1.5, 1.0);
-        cab[4].peak (sr, 2700, 4.5, 1.2);
-        cab[5].peak (sr, m58 ? 3900 : 4600, m58 ? 2.5 : 4.0, 2.0);
+        cab[4].peak (sr, 2600, 2.5, 1.2);
+        cab[5].peak (sr, m58 ? 3900 : 4600, m58 ? 0.5 : 2.0, 2.0);
         cab[6].peak (sr, 5700, -5, 3.5);
-        cab[7].shelf (sr, 2800, 2 - pos * 0.9, true);
+        cab[7].shelf (sr, 2800, -1 - pos * 0.8, true);
         cab[8].lp   (sr, m58 ? 5600 : 6100, 0.95);
         cab[9].lp   (sr, m58 ? 6800 : 7600, 0.6);
         post[0].hp (sr, q[lowCut], 0.707);

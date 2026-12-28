@@ -79,13 +79,13 @@ int main (int argc, char** argv)
     for (int i = 0; i < np; ++i)
     {
         p.applyPreset (i); const auto t0 = Time::getMillisecondCounterHiRes(); auto o = run (p, di, sr, 256); const double cpu = (Time::getMillisecondCounterHiRes() - t0) / (di.size() / sr * 10);
-        auto s = spectrum (o, 0, 12, 150); const double tot = band (s, sr, 30, 20000);
+        auto s = spectrum (o, 0, 12, 100); const double tot = band (s, sr, 30, 20000);
         const double e[] = { 60, 150, 400, 1000, 2500, 6000, 12000 }; std::array<double, 6> v; for (int k = 0; k < 6; ++k) v[(size_t) k] = band (s, sr, e[k], e[k + 1]) - tot;
         const double rms = db (o.getRMSLevel (0, 0, (int) (sr * 5.8))), pk = db (o.getMagnitude (0, o.getNumSamples()));
         const double gap = db (o.getRMSLevel (0, (int) (sr * 6.5), (int) (sr * 0.4))) - rms;
         double lr = 0, ll = 0, rr = 0; for (int n = 0; n < o.getNumSamples(); ++n) { const double a = o.getSample (0, n), b = o.getSample (1, n); lr += a * b; ll += a * a; rr += b * b; }
         std::cout << String (presets()[(size_t) i].name).paddedRight (' ', 30) << String (rms, 1).paddedLeft (' ', 7) << String (pk, 1).paddedLeft (' ', 7) << " |";
-        for (auto x : v) std::cout << String (x, 1).paddedLeft (' ', 7); std::cout << " |" << String (gap, 0).paddedLeft (' ', 6) << String (lr / std::sqrt (ll * rr + 1e-20), 2).paddedLeft (' ', 7) << "  cpu " << String (cpu, 1) << "%" << std::endl;
+        for (auto x : v) std::cout << String (x, 1).paddedLeft (' ', 7); std::cout << " |" << String (gap, 0).paddedLeft (' ', 6) << String (lr / std::sqrt (ll * rr + 1e-20), 2).paddedLeft (' ', 7) << "  cpu " << String (cpu, 1) << "%  trim " << String (-17.0 - rms + p.state.getRawParameterValue ("outLvl")->load(), 1) << std::endl;
         shapes.push_back (v); rmsAll.push_back (rms); if (! sane (o, 1.0f)) check (false, String (presets()[(size_t) i].name) + " clips or is not finite");
         wav (dir.getChildFile (String (i + 1).paddedLeft ('0', 2) + " " + presets()[(size_t) i].name + ".wav"), o, sr);
     }
