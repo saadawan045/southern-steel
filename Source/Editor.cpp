@@ -25,8 +25,9 @@ Font typed (float h)  { return face ({ "Courier New", "Consolas" }, h, Font::bol
 // Owned by open editors and never by a static: freeing graphics objects while a host unloads the DLL can deadlock.
 struct Grain
 {
-    Image im { SoftwareImageType().create (Image::ARGB, 256, 256, true) };
-    Grain() { Image::BitmapData d (im, Image::BitmapData::writeOnly); Random r (21); for (int y = 0; y < 256; ++y) for (int x = 0; x < 256; ++x) { const float v = r.nextFloat(); d.setPixelColour (x, y, (v > 0.5f ? Colours::white : Colours::black).withAlpha (std::abs (v - 0.5f) * 0.22f)); } }
+    Image soft { SoftwareImageType().create (Image::ARGB, 256, 256, true) }, im;      // one for building textures, one for the screen
+    Grain() { paint(); im = NativeImageType().convert (soft); }
+    void paint() { Image::BitmapData d (soft, Image::BitmapData::writeOnly); Random r (21); for (int y = 0; y < 256; ++y) for (int x = 0; x < 256; ++x) { const float v = r.nextFloat(); d.setPixelColour (x, y, (v > 0.5f ? Colours::white : Colours::black).withAlpha (std::abs (v - 0.5f) * 0.22f)); } }
 };
 Image grain() { return SharedResourcePointer<Grain>()->im; }
 void rub (Graphics& g, const Path& p, float amount = 1) { g.saveState(); g.reduceClipRegion (p); g.setTiledImageFill (grain(), 0, 0, amount); g.fillAll(); g.restoreState(); }
@@ -425,9 +426,6 @@ struct SteelEditor : AudioProcessorEditor, private Timer
         unit.show (bAmp); setSize (1180, 760); startTimerHz (24);
     }
     ~SteelEditor() override { setLookAndFeel (nullptr); }
-    // Draw on the processor, not the graphics card. Starting Direct2D can take seconds and brings the display driver along;
-    // neither belongs in something that has to open quickly and never fall over at a show.
-    void parentHierarchyChanged() override { if (auto* peer = getPeer()) { const int n = peer->getAvailableRenderingEngines().indexOf ("Software Renderer"); if (n >= 0 && peer->getCurrentRenderingEngine() != n) peer->setCurrentRenderingEngine (n); } }
     void changed() { shown = proc.album(); list.repaint(); unit.refresh(); repaint (946, 392, 234, 170); }
     void resized() override { stage.setBounds (0, 0, 402, 562); meters.setBounds (410, 14, 346, 84); reset.setBounds (780, 40, 140, 30); unit.setBounds (410, 104, 528, 452); list.setBounds (938, 8, 240, 386); chain.setBounds (0, 562, 1180, 198); makeRoom(); }
     void makeRoom()                                    // painted block wall, drawn once
@@ -435,7 +433,8 @@ struct SteelEditor : AudioProcessorEditor, private Timer
         room = Image (SoftwareImageType().create (Image::RGB, getWidth(), getHeight(), true)); Graphics g (room); g.fillAll (Colour (0xff6f6d61)); Random rn (12); const float bw = 118, bh = 56;
         for (int y = 0; y * bh < 540; ++y) for (int x = -1; x * bw < getWidth(); ++x) { const Rectangle<float> b (x * bw + (y % 2 ? bw / 2 : 0) + 1.5f, y * bh + 1.5f, bw - 3, bh - 3); const Colour c = Colour (0xff8f8c7d).withMultipliedBrightness (0.95f + rn.nextFloat() * 0.09f); g.setColour (c); g.fillRect (b); g.setColour (Colours::white.withAlpha (0.10f)); g.fillRect (b.withHeight (1.5f)); g.setColour (Colours::black.withAlpha (0.16f)); g.fillRect (b.withTop (b.getBottom() - 2)); for (int i = 0; i < 9; ++i) { g.setColour (Colours::black.withAlpha (0.10f)); const float s = 1 + rn.nextFloat() * 2.4f; g.fillEllipse (b.getX() + rn.nextFloat() * bw, b.getY() + rn.nextFloat() * bh, s, s); } }
         for (int i = 0; i < 16; ++i) { const float x = rn.nextFloat() * getWidth(), y = rn.nextFloat() * 520; g.setColour (Colours::black.withAlpha (0.10f)); g.drawLine (x, y, x + (rn.nextFloat() - 0.5f) * 80, y + rn.nextFloat() * 14, 1.4f); }
-        g.setColour (Colour (0xff3a342d)); g.fillRect (0, 518, getWidth(), 60); g.setColour (Colour (0xff2a2520)); g.fillRect (0, 510, getWidth(), 9); g.setTiledImageFill (grain(), 0, 0, 1.0f); g.fillAll(); g.setGradientFill (ColourGradient (Colours::transparentBlack, getWidth() * 0.5f, 200, Colours::black.withAlpha (0.34f), 0, 620, true)); g.fillAll();
+        g.setColour (Colour (0xff3a342d)); g.fillRect (0, 518, getWidth(), 60); g.setColour (Colour (0xff2a2520)); g.fillRect (0, 510, getWidth(), 9); g.setTiledImageFill (SharedResourcePointer<Grain>()->soft, 0, 0, 1.0f); g.fillAll(); g.setGradientFill (ColourGradient (Colours::transparentBlack, getWidth() * 0.5f, 200, Colours::black.withAlpha (0.34f), 0, 620, true)); g.fillAll();
+        room = NativeImageType().convert (room);
     }
     void timerCallback() override
     {
