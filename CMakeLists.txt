@@ -21,3 +21,4 @@ add_executable(SteelCheck Tests/Check.cpp Tests/Stage.cpp)
 target_include_directories(SteelCheck PRIVATE $<TARGET_PROPERTY:SouthernSteel,INCLUDE_DIRECTORIES> Source)
 target_compile_definitions(SteelCheck PRIVATE $<TARGET_PROPERTY:SouthernSteel,COMPILE_DEFINITIONS>)
 target_link_libraries(SteelCheck PRIVATE SouthernSteel)
+target_link_options(SteelCheck PRIVATE /DEBUG)      # names in crash reports
