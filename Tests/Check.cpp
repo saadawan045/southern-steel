@@ -165,6 +165,12 @@ int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && String (argv[1]) == "--scan") return scan (argc, argv);
+    if (argc == 3 && String (argv[1]) == "--photos")
+    {
+        const File d (String::fromUTF8 (argv[2])); d.createDirectory(); std::unique_ptr<AudioProcessor> own (createPluginFilter()); auto& p = dynamic_cast<SteelProcessor&> (*own); std::unique_ptr<AudioProcessorEditor> ed;
+        auto shot = [&] (const String& n) { const auto t = Time::getMillisecondCounterHiRes(); auto im = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); std::cout << n << " drawn in " << roundToInt (Time::getMillisecondCounterHiRes() - t) << " ms\n"; auto f = d.getChildFile (n + ".png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (im, os); };
+        p.applyPreset (6); ed.reset (p.createEditor()); for (int b = 0; b < numB; ++b) { selectUnitForTest (*ed, b); shot ("unit" + String (b)); } for (int a : { 0, 2, 8, 9 }) { p.applyPreset (a); if (a == 9) p.state.getParameter ("ampModel")->setValueNotifyingHost (1); ed.reset (p.createEditor()); shot ("album" + String (a)); } return 0;
+    }
     if (argc > 3 && String (argv[1]) == "--compare") return compare (argc, argv);
     if (argc == 7 && String (argv[1]) == "--calibrate") return calibrate (argv);
     if (argc == 4 && String (argv[1]) == "--distinct") return distinct (argv);

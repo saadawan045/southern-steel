@@ -3,182 +3,220 @@ using namespace juce;
 
 namespace
 {
-const Colour kText (0xfff1ece0), kDim (0xffa7a39a), kInk (0xff0d0d0f);
-const Colour kAccent[11] = { Colour (0xffc9a227), Colour (0xff4fa86b), Colour (0xff6d7fe0), Colour (0xffd84f8a), Colour (0xffe08a2b), Colour (0xffd23b34), Colour (0xff35b5b0), Colour (0xff93b836), Colour (0xffe3602a), Colour (0xff8aa0b4), Colour (0xffd9b98a) };
+const Colour kBlack (0xff151413), kPaper (0xffe9e2cf), kMarker (0xffb3231c), kSteel (0xffb4b2ac), kTape (0xffe3dcc6);
+
+Font face (std::initializer_list<const char*> names, float h, int style = Font::plain)
+{
+    static const StringArray have = Font::findAllTypefaceNames();
+    for (auto* n : names) if (have.contains (n)) return Font (FontOptions (n, h, style));
+    return Font (FontOptions (h, style));
+}
+Font silk (float h)   { return face ({ "Franklin Gothic Medium", "Arial Narrow", "Arial" }, h); }           // printed panel lettering
+Font hand (float h)   { return face ({ "Ink Free", "Segoe Print", "Comic Sans MS" }, h, Font::bold); }       // marker pen
+Font typed (float h)  { return face ({ "Courier New", "Consolas" }, h, Font::bold); }                        // typewriter
+
+// Grain is what stops flat colour looking computer-made, so nearly every surface gets some.
+const Image& grain()
+{
+    static const Image im = [] { Image i (Image::ARGB, 256, 256, true); Image::BitmapData d (i, Image::BitmapData::writeOnly); Random r (21); for (int y = 0; y < 256; ++y) for (int x = 0; x < 256; ++x) { const float v = r.nextFloat(); d.setPixelColour (x, y, (v > 0.5f ? Colours::white : Colours::black).withAlpha (std::abs (v - 0.5f) * 0.22f)); } return i; }();
+    return im;
+}
+void rub (Graphics& g, const Path& p, float amount = 1) { g.saveState(); g.reduceClipRegion (p); g.setTiledImageFill (grain(), 0, 0, amount); g.fillAll(); g.restoreState(); }
+Path boxPath (Rectangle<float> r, float c = 0) { Path p; if (c > 0) p.addRoundedRectangle (r, c); else p.addRectangle (r); return p; }
+void shadow (Graphics& g, const Path& p, float drop) { for (int i = 3; i > 0; --i) { g.setColour (Colours::black.withAlpha (0.16f)); g.fillPath (p, AffineTransform::translation (drop * i / 3, drop * 1.2f * i / 3)); } }
+
+// Painted metal: flat colour, a lit top edge, a dark bottom edge, chips where it gets kicked.
+void metal (Graphics& g, Rectangle<float> r, Colour c, float corner, int seed, float wear = 1, float drop = 6)
+{
+    auto p = boxPath (r, corner); shadow (g, p, drop); g.setColour (c); g.fillPath (p); rub (g, p, 0.8f);
+    g.setColour (Colours::white.withAlpha (0.28f)); g.drawLine (r.getX() + corner, r.getY() + 1, r.getRight() - corner, r.getY() + 1, 1.6f); g.drawLine (r.getX() + 1, r.getY() + corner, r.getX() + 1, r.getBottom() - corner, 1.0f);
+    g.setColour (Colours::black.withAlpha (0.4f)); g.drawLine (r.getX() + corner, r.getBottom() - 1, r.getRight() - corner, r.getBottom() - 1, 2.4f); g.drawLine (r.getRight() - 1, r.getY() + corner, r.getRight() - 1, r.getBottom() - corner, 1.8f);
+    Random rn (seed); g.saveState(); g.reduceClipRegion (p); const int chips = (int) (wear * (r.getWidth() + r.getHeight()) / 26);
+    for (int i = 0; i < chips; ++i)
+    {
+        const bool side = rn.nextBool(); const float s = 1.2f + rn.nextFloat() * 3.6f; const float x = side ? (rn.nextBool() ? r.getX() : r.getRight() - s * 0.7f) : r.getX() + rn.nextFloat() * r.getWidth(), y = side ? r.getY() + rn.nextFloat() * r.getHeight() : (rn.nextFloat() < 0.35f ? r.getY() : r.getBottom() - s * 0.7f);
+        Path q; q.startNewSubPath (x, y); for (int k = 0; k < 4; ++k) q.lineTo (x + (rn.nextFloat() - 0.2f) * s * 1.8f, y + (rn.nextFloat() - 0.4f) * s * 1.3f); q.closeSubPath(); g.setColour (Colour (0xffa9a69e).withAlpha (0.8f)); g.fillPath (q);
+    }
+    for (int i = 0; i < (int) (wear * 5); ++i) { const float x = r.getX() + rn.nextFloat() * r.getWidth(), y = r.getY() + rn.nextFloat() * r.getHeight(), a = rn.nextFloat() * 3, l = 8 + rn.nextFloat() * 26; g.setColour (Colours::white.withAlpha (0.13f)); g.drawLine (x, y, x + std::cos (a) * l, y + std::sin (a) * l, 0.7f); }
+    g.restoreState();
+}
+void brushed (Graphics& g, Rectangle<float> r, Colour c, int seed) { g.setColour (c); g.fillRect (r); Random rn (seed); for (float y = r.getY(); y < r.getBottom(); y += 1) { g.setColour ((rn.nextBool() ? Colours::white : Colours::black).withAlpha (rn.nextFloat() * 0.09f)); g.fillRect (r.getX(), y, r.getWidth(), 1.0f); } g.setColour (Colours::black.withAlpha (0.55f)); g.drawRect (r, 1.0f); }
+void screw (Graphics& g, float x, float y, float r, float turn = 0.5f) { g.setColour (Colours::black.withAlpha (0.5f)); g.fillEllipse (x - r, y - r + 1, 2 * r, 2 * r); g.setColour (Colour (0xff97948d)); g.fillEllipse (x - r, y - r, 2 * r, 2 * r); g.setColour (Colour (0xff2b2a28)); for (int k = 0; k < 2; ++k) { const float a = turn + k * MathConstants<float>::halfPi; g.drawLine (x - std::cos (a) * r * 0.65f, y - std::sin (a) * r * 0.65f, x + std::cos (a) * r * 0.65f, y + std::sin (a) * r * 0.65f, jmax (0.8f, r * 0.26f)); } }
+void tolex (Graphics& g, Rectangle<float> r, Colour c, float corner, float drop = 9)
+{
+    auto p = boxPath (r, corner); shadow (g, p, drop); g.setColour (c); g.fillPath (p); g.saveState(); g.reduceClipRegion (p); Random rn (5);
+    for (int i = 0; i < (int) (r.getWidth() * r.getHeight() / 15); ++i) { const float x = r.getX() + rn.nextFloat() * r.getWidth(), y = r.getY() + rn.nextFloat() * r.getHeight(), l = 1.5f + rn.nextFloat() * 3; g.setColour ((i % 3 ? Colours::black : Colours::white).withAlpha (i % 3 ? 0.22f : 0.08f)); g.drawLine (x, y, x + l, y + (rn.nextFloat() - 0.5f) * 3, 0.9f); }
+    g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (r.withHeight (2)); g.setColour (Colours::black.withAlpha (0.4f)); g.fillRect (r.withTop (r.getBottom() - 3)); g.restoreState();
+}
+void corner (Graphics& g, float x, float y, float s, bool right, bool low) { Path p; p.addRoundedRectangle (0, 0, s, s, s * 0.35f, s * 0.35f, true, false, false, true); auto t = AffineTransform::scale (right ? -1.0f : 1.0f, low ? -1.0f : 1.0f).translated (x, y); g.setColour (Colour (0xff232220)); g.fillPath (p, t); g.setColour (Colours::white.withAlpha (0.2f)); g.strokePath (p, PathStrokeType (0.8f), t); screw (g, x + (right ? -s : s) * 0.5f, y + (low ? -s : s) * 0.5f, s * 0.14f, x); }
+void corners (Graphics& g, Rectangle<float> r, float s) { corner (g, r.getX() - 1, r.getY() - 1, s, false, false); corner (g, r.getRight() + 1, r.getY() - 1, s, true, false); corner (g, r.getX() - 1, r.getBottom() + 1, s, false, true); corner (g, r.getRight() + 1, r.getBottom() + 1, s, true, true); }
+void cloth (Graphics& g, Rectangle<float> r, Colour c) { g.setColour (c); g.fillRect (r); g.saveState(); g.reduceClipRegion (r.toNearestInt()); for (float y = r.getY(); y < r.getBottom(); y += 3) for (float x = r.getX() + ((int) (y / 3) % 2 ? 0.0f : 2.0f); x < r.getRight(); x += 4) { g.setColour (c.brighter (0.38f)); g.fillRect (x, y, 2.0f, 1.0f); } rub (g, boxPath (r), 1.0f); g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (r.withHeight (4)); g.fillRect (r.withWidth (3)); g.restoreState(); }
+void tape (Graphics& g, Rectangle<float> r, Colour c, int seed) { Random rn (seed); Path p; p.startNewSubPath (r.getX(), r.getY()); p.lineTo (r.getRight(), r.getY()); for (float y = r.getY(); y < r.getBottom(); y += 3) p.lineTo (r.getRight() + (rn.nextFloat() - 0.5f) * 3, y); p.lineTo (r.getRight(), r.getBottom()); p.lineTo (r.getX(), r.getBottom()); for (float y = r.getBottom(); y > r.getY(); y -= 3) p.lineTo (r.getX() + (rn.nextFloat() - 0.5f) * 3, y); p.closeSubPath(); g.setColour (Colours::black.withAlpha (0.25f)); g.fillPath (p, AffineTransform::translation (1, 1.6f)); g.setColour (c); g.fillPath (p); rub (g, p, 0.6f); }
+void lamp (Graphics& g, Point<float> c, float r, bool on) { g.setColour (Colour (0xff2a2826)); g.fillEllipse (Rectangle<float> (2 * r + 3, 2 * r + 3).withCentre (c)); g.setColour (on ? Colour (0xffe8321f) : Colour (0xff4a1613)); g.fillEllipse (Rectangle<float> (2 * r, 2 * r).withCentre (c)); g.setColour (Colours::white.withAlpha (on ? 0.75f : 0.22f)); g.fillEllipse (c.x - r * 0.5f, c.y - r * 0.6f, r * 0.7f, r * 0.55f); }
+void stomp (Graphics& g, Point<float> c, float r) { g.setColour (Colours::black.withAlpha (0.45f)); g.fillEllipse (Rectangle<float> (2.5f * r, 2.5f * r).withCentre (c.translated (1, 2))); Path hex; hex.addPolygon (c, 6, r * 1.22f, 0.3f); g.setColour (Colour (0xff8b8881)); g.fillPath (hex); g.setColour (Colour (0xff45433f)); g.strokePath (hex, PathStrokeType (0.8f)); g.setColour (Colour (0xffc9c6be)); g.fillEllipse (Rectangle<float> (1.7f * r, 1.7f * r).withCentre (c)); g.setColour (Colours::white.withAlpha (0.6f)); g.fillEllipse (c.x - r * 0.5f, c.y - r * 0.6f, r * 0.7f, r * 0.4f); g.setColour (Colour (0xff5d5a55)); g.drawEllipse (Rectangle<float> (1.7f * r, 1.7f * r).withCentre (c), 0.8f); }
+
+enum Cap { skirted, chicken, ribbed, pointer };
+void knob (Graphics& g, Point<float> c, float r, float a, int cap, Colour tint)
+{
+    g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (Rectangle<float> (2 * r, 2 * r).withCentre (c.translated (r * 0.12f, r * 0.2f)));
+    if (cap == chicken)
+    {
+        g.setColour (Colour (0xff1c1815)); g.fillEllipse (Rectangle<float> (1.5f * r, 1.5f * r).withCentre (c)); Path p; p.startNewSubPath (0, -r * 1.05f); p.lineTo (r * 0.34f, -r * 0.1f); p.lineTo (r * 0.42f, r * 0.75f); p.quadraticTo (0, r * 0.98f, -r * 0.42f, r * 0.75f); p.lineTo (-r * 0.34f, -r * 0.1f); p.closeSubPath();
+        const auto t = AffineTransform::rotation (a).translated (c.x, c.y); g.setColour (Colour (0xffddcfae)); g.fillPath (p, t); g.setColour (Colour (0xff6b5f45)); g.strokePath (p, PathStrokeType (1.0f), t); g.setColour (Colour (0xff2a2119)); g.drawLine (Line<float> (c.getPointOnCircumference (r * 0.2f, a), c.getPointOnCircumference (r * 0.95f, a)), 1.8f); return;
+    }
+    const Colour body (cap == pointer ? 0xff3a3a3b : 0xff1b1a19); g.setColour (body); g.fillEllipse (Rectangle<float> (2 * r, 2 * r).withCentre (c));
+    if (cap == ribbed) { for (int i = 0; i < 30; ++i) { const float t = a + i * MathConstants<float>::twoPi / 30; g.setColour (std::sin (t - 0.8f) > 0 ? Colour (0xff0c0b0b) : Colour (0xff4a4846)); g.drawLine ({ c.getPointOnCircumference (r * 0.8f, t), c.getPointOnCircumference (r * 0.99f, t) }, r * 0.08f); } }
+    g.setColour (Colours::white.withAlpha (0.25f)); Path lit; lit.addCentredArc (c.x, c.y, r - 1, r - 1, 0, -2.0f, 0.4f, true); g.strokePath (lit, PathStrokeType (1.2f));
+    const float in = cap == skirted ? 0.62f : 0.74f; g.setColour (cap == skirted ? Colour (0xffaeaba3) : tint); g.fillEllipse (Rectangle<float> (2 * r * in, 2 * r * in).withCentre (c));
+    if (cap == skirted) for (int i = 1; i < 6; ++i) { g.setColour (Colours::black.withAlpha (i % 2 ? 0.10f : 0.05f)); g.drawEllipse (Rectangle<float> (2 * r * in * i / 6, 2 * r * in * i / 6).withCentre (c), 1.0f); }
+    g.setColour (Colours::black.withAlpha (0.55f)); g.drawEllipse (Rectangle<float> (2 * r * in, 2 * r * in).withCentre (c), 1.0f);
+    g.setColour (Colour (0xfff2eee2)); if (cap == skirted) g.drawLine (Line<float> (c.getPointOnCircumference (r * 0.66f, a), c.getPointOnCircumference (r * 0.98f, a)), jmax (1.4f, r * 0.10f)); else g.drawLine (Line<float> (c.getPointOnCircumference (r * 0.15f, a), c.getPointOnCircumference (r * 0.95f, a)), jmax (1.4f, r * 0.11f));
+}
+
+struct AmpArt { const char* name; uint32 shell, cloth, plate, ink; int cap; };
+const AmpArt kAmpArt[5] = { { "Combo Eighty", 0xff3a3a3b, 0xff57534b, 0xffc3c0b8, 0xff1a1918, ribbed }, { "One Hundred", 0xff1f1e1d, 0xff2c2b2a, 0xff1d1c1b, 0xffe7e1d2, skirted }, { "Century 200", 0xff232221, 0xff201f1f, 0xffaaa8a2, 0xff161514, skirted }, { "Model 300", 0xff1b1b1d, 0xff26262a, 0xff6f1a17, 0xfff0e8d8, ribbed }, { "Tube 120", 0xff4a1c18, 0xff8c7753, 0xffc9ad6d, 0xff22180d, chicken } };
 
 enum Kind { pedal, rack, ampK, cabK };
-struct BlockInfo { const char* name; const char* title; Kind kind; uint32 colour; std::vector<int> ids; std::vector<const char*> names; const char* tip; };
-const BlockInfo& info (int b)
+struct Paint { const char* name; const char* title; Kind kind; uint32 body, ink; int cap; uint32 tint; std::vector<int> ids; std::vector<const char*> names; const char* tip; };
+const Paint& info (int b)
 {
-    static const BlockInfo t[numB] = {
-        { "Pitch", "PITCH PEDAL", pedal, 0xffb3202a, { whPitch, whMix }, { "Shift", "Mix" }, "Automate Shift in REAPER to get dive-bombs and octave squeals." },
-        { "Wah", "WAH PEDAL", pedal, 0xff3a3d42, { waPos, waRes }, { "Pedal", "Resonance" }, "Automate Pedal, or map it to a MIDI expression pedal in REAPER." },
-        { "Drive", "OVERDRIVE", pedal, 0xff2f8f4e, { drDrive, drTone, drLevel }, { "Drive", "Tone", "Level" }, "Low drive and high level in front of the amp tightens palm mutes." },
-        { "Para EQ", "PARAMETRIC EQUALISER", rack, 0xff2a2d33, { pqLoF, pqLoG, pqLoQ, pqMidF, pqMidG, pqMidQ, pqHiF, pqHiG, pqHiQ }, { "Low Hz", "Low dB", "Low Q", "Mid Hz", "Mid dB", "Mid Q", "High Hz", "High dB", "High Q" }, "His tech said the two EQs worked as a giant gain stage. Move this after the amp and it shapes tone instead." },
-        { "Six Band", "SIX BAND EQ", pedal, 0xff2d62b8, { m100, m200, m400, m800, m1k6, m3k2, mxrLvl }, { "100", "200", "400", "800", "1.6k", "3.2k", "Push" }, "Boosting into the amp adds gain at that frequency." },
-        { "Amp", "AMPLIFIER", ampK, 0xff1b1c1f, { ampModel, gain, bass, mid, treble, pres, hotAmp, wetAmp, flMix, flRate }, { "Model", "Gain", "Bass", "Mid", "Treble", "Presence", "Hot Amp", "Flanged Amp", "Flange Depth", "Flange Rate" }, "Hot Amp and Flanged Amp blend in a second and third head, as on Far Beyond Driven." },
-        { "Gate", "NOISE GATE", rack, 0xff24262b, { inTrim, gateThr, gateRel, inChan }, { "Input", "Threshold", "Release", "Channel" }, "The gate listens to your clean guitar, so it stays tight wherever you place it." },
-        { "Flanger", "FLANGER / DOUBLER", pedal, 0xff8c8f94, { fpRate, fpDepth, fpFb, fpMix }, { "Speed", "Width", "Regen", "Mix" }, "After the amp it sweeps the distortion. Before the amp it is subtler." },
-        { "Cabinet", "CABINET + MIC", cabK, 0xff202125, { cabModel, cabMode, mic, micPos, room, lowCut, highCut, outLvl }, { "Cabinet", "Source", "Mic", "Off Centre", "Room", "Low Cut", "High Cut", "Output" }, "You can also drag the microphone across the speaker in the picture." },
-        { "Match", "RECORD MATCH", rack, 0xff2b2622, { mqAmt }, { "Amount" }, "" },
-        { "Chorus", "CHORUS ENSEMBLE", pedal, 0xff6f8fa8, { chRate, chMix }, { "Rate", "Mix" }, "Spreads one take across the speakers." },
-        { "Delay", "DELAY", pedal, 0xffd8d2c0, { dlTime, dlFb, dlMix }, { "Time", "Repeats", "Mix" }, "Best after the cabinet." },
-        { "Reverb", "REVERB", rack, 0xff2c2a34, { rvSize, rvMix }, { "Size", "Mix" }, "Best near the end of the chain." },
-        { "Doubler", "DOUBLE TRACK", rack, 0xff2a3030, { dblMs, outLvl }, { "Delay", "Output" }, "Turn this off if you record two takes and pan them yourself." } };
+    static const Paint t[numB] = {
+        { "pitch", "PITCH PEDAL", pedal, 0xffa3201b, 0xfff4ecda, ribbed, 0xff1b1a19, { whPitch, whMix }, { "SHIFT", "MIX" }, "Automate Shift in REAPER for dive-bombs and octave squeals." },
+        { "wah", "WAH", pedal, 0xff2b2a28, 0xffe9e2cf, ribbed, 0xff1b1a19, { waPos, waRes }, { "TREADLE", "Q" }, "Automate Treadle, or map it to a MIDI expression pedal in REAPER." },
+        { "drive", "OVERDRIVE", pedal, 0xff4f7d3d, 0xff15190f, ribbed, 0xff24221f, { drDrive, drTone, drLevel }, { "DRIVE", "TONE", "LEVEL" }, "Low drive with high level in front of the amp tightens palm mutes." },
+        { "para eq", "PARAMETRIC EQ", rack, 0xff1c1c1c, 0xffece6d6, pointer, 0xff8f2a22, { pqLoF, pqLoG, pqLoQ, pqMidF, pqMidG, pqMidQ, pqHiF, pqHiG, pqHiQ }, { "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH" }, "Before the amp it changes how it distorts. After the amp it shapes the tone." },
+        { "6 band", "SIX BAND EQ", pedal, 0xff2f5a94, 0xfff1ecdd, ribbed, 0, { m100, m200, m400, m800, m1k6, m3k2, mxrLvl }, { "100", "200", "400", "800", "1.6K", "3.2K", "VOL" }, "Boosting into the amp adds gain at that frequency." },
+        { "amp", "", ampK, 0, 0, skirted, 0, { gain, bass, mid, treble, pres, ampModel, hotAmp, wetAmp, flMix, flRate }, { "GAIN", "BASS", "MIDDLE", "TREBLE", "PRESENCE", "HEAD", "HOT HEAD", "FLANGED HEAD", "DEPTH", "SPEED" }, "Hot Head and Flanged Head blend in a second and third amp, as on Far Beyond Driven." },
+        { "gate", "NOISE GATE", rack, 0xff34424d, 0xffeae6da, pointer, 0xff2a2a2a, { inTrim, gateThr, gateRel, inChan }, { "INPUT", "THRESHOLD", "RELEASE", "CHANNEL" }, "The gate always listens to the clean guitar, wherever it sits in the chain." },
+        { "flanger", "FLANGER", pedal, 0xff8d8b85, 0xff171615, skirted, 0, { fpRate, fpDepth, fpFb, fpMix }, { "SPEED", "WIDTH", "REGEN", "MIX" }, "After the amp it sweeps the distortion. Before the amp it is subtler." },
+        { "cab", "", cabK, 0xff1f1e1d, 0xff161514, skirted, 0, { micPos, room, lowCut, highCut, outLvl, cabModel, cabMode, mic }, { "OFF CENTRE", "ROOM", "LOW CUT", "HIGH CUT", "OUTPUT", "CABINET", "SOURCE", "MIC" }, "You can also drag the microphone across the speaker in the picture." },
+        { "match", "RECORD MATCH", rack, 0xff9c9a93, 0xff161514, skirted, 0, { mqAmt }, { "AMOUNT" }, "Load a clip of the record, then play the same riff." },
+        { "chorus", "CHORUS", pedal, 0xff9fb0b3, 0xff18201f, ribbed, 0xff24221f, { chRate, chMix }, { "RATE", "MIX" }, "Spreads one take across the speakers." },
+        { "delay", "ECHO", pedal, 0xffcf9b2c, 0xff1d1608, ribbed, 0xff24221f, { dlTime, dlFb, dlMix }, { "TIME", "REPEATS", "MIX" }, "Best after the cabinet." },
+        { "reverb", "DIGITAL REVERB", rack, 0xffbdb49b, 0xff211d15, pointer, 0xff4b4b4b, { rvSize, rvMix }, { "SIZE", "MIX" }, "Best near the end of the chain." },
+        { "doubler", "DOUBLE TRACK", rack, 0xff262523, 0xffece6d6, pointer, 0xffb98d2c, { dblMs, outLvl }, { "DELAY", "OUTPUT" }, "Switch this off if you record two takes and pan them yourself." } };
     return t[b];
 }
 
-void screw (Graphics& g, float x, float y, float r) { g.setGradientFill (ColourGradient (Colour (0xffc8c8c8), x - r, y - r, Colour (0xff55565a), x + r, y + r, false)); g.fillEllipse (x - r, y - r, 2 * r, 2 * r); g.setColour (Colours::black.withAlpha (0.6f)); g.drawLine (x - r * 0.6f, y - r * 0.4f, x + r * 0.6f, y + r * 0.4f, r * 0.35f); }
-void tolex (Graphics& g, Rectangle<float> r, Colour c, float corner)
-{
-    g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (r.translated (0, 5).expanded (2), corner);
-    g.setGradientFill (ColourGradient (c.brighter (0.12f), r.getX(), r.getY(), c.darker (0.45f), r.getX(), r.getBottom(), false)); g.fillRoundedRectangle (r, corner);
-    Random rn (11); g.saveState(); Path p; p.addRoundedRectangle (r, corner); g.reduceClipRegion (p);
-    for (int i = 0; i < (int) (r.getWidth() * r.getHeight() / 26); ++i) { const float x = r.getX() + rn.nextFloat() * r.getWidth(), y = r.getY() + rn.nextFloat() * r.getHeight(); g.setColour ((rn.nextBool() ? Colours::white : Colours::black).withAlpha (0.07f)); g.fillRect (x, y, 1.6f, 1.2f); }
-    g.restoreState(); g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.7f), corner, 1.2f);
-}
-void corners (Graphics& g, Rectangle<float> r, float s)
-{
-    for (int i = 0; i < 4; ++i) { const float x = i % 2 ? r.getRight() - s : r.getX(), y = i / 2 ? r.getBottom() - s : r.getY(); g.setGradientFill (ColourGradient (Colour (0xff6d6f74), x, y, Colour (0xff1d1e20), x + s, y + s, false)); g.fillRoundedRectangle (x, y, s, s, s * 0.3f); screw (g, x + s * 0.5f, y + s * 0.5f, s * 0.14f); }
-}
-void weave (Graphics& g, Rectangle<float> r, Colour c)
-{
-    g.setColour (c); g.fillRect (r); g.saveState(); g.reduceClipRegion (r.toNearestInt());
-    g.setColour (c.brighter (0.25f).withAlpha (0.55f)); for (float x = r.getX() - r.getHeight(); x < r.getRight(); x += 5) g.drawLine (x, r.getBottom(), x + r.getHeight(), r.getY(), 0.8f);
-    g.setColour (Colours::black.withAlpha (0.5f)); for (float x = r.getX(); x < r.getRight() + r.getHeight(); x += 5) g.drawLine (x, r.getBottom(), x - r.getHeight(), r.getY(), 0.8f);
-    g.restoreState();
-}
-void speaker (Graphics& g, Point<float> c, float r)
-{
-    g.setColour (Colours::black.withAlpha (0.55f)); g.fillEllipse (Rectangle<float> (2 * r, 2 * r).withCentre (c));
-    g.setGradientFill (ColourGradient (Colour (0xff4a4a4d).withAlpha (0.85f), c.x, c.y, Colour (0xff101012).withAlpha (0.85f), c.x + r * 0.9f, c.y, true)); g.fillEllipse (Rectangle<float> (1.84f * r, 1.84f * r).withCentre (c));
-    for (float k : { 0.9f, 0.72f, 0.56f }) { g.setColour (Colours::black.withAlpha (0.5f)); g.drawEllipse (Rectangle<float> (2 * r * k, 2 * r * k).withCentre (c), 1.6f); }
-    g.setGradientFill (ColourGradient (Colour (0xff85868a), c.x - r * 0.1f, c.y - r * 0.12f, Colour (0xff1c1c1f), c.x + r * 0.25f, c.y + r * 0.25f, true)); g.fillEllipse (Rectangle<float> (0.6f * r, 0.6f * r).withCentre (c));
-}
-
-struct AmpArt { const char* name; uint32 shell, cloth, plate, ink; };
-const AmpArt kAmpArt[5] = { { "EIGHTIES COMBO 80", 0xff2b2a2c, 0xff3c3a38, 0xffb9bcc0, 0xff17181a }, { "SOLID STATE 100", 0xff19191b, 0xff26272a, 0xff141416, 0xffe6e2d8 }, { "CENTURY 200", 0xff222326, 0xff1b1c1e, 0xff3d4147, 0xffffffff }, { "WAR MACHINE 300", 0xff141518, 0xff202226, 0xff8b1d1d, 0xffffffff }, { "TUBE HEAD 120", 0xff3a1512, 0xff15110f, 0xffc7a35a, 0xff1a1208 } };
+float val (SteelProcessor& p, int i) { return p.state.getRawParameterValue (kParams[i].id)->load(); }
+float norm (SteelProcessor& p, int i) { return p.state.getParameter (kParams[i].id)->getValue(); }
+void setVal (SteelProcessor& p, int i, float v) { auto* q = p.state.getParameter (kParams[i].id); q->setValueNotifyingHost (q->convertTo0to1 (v)); }
+const AmpArt& ampArt (SteelProcessor& p) { return kAmpArt[jlimit (0, 4, (int) val (p, ampModel))]; }
 
 struct Look : LookAndFeel_V4
 {
-    Colour accent { kAccent[4] };
     Look()
     {
-        setColour (PopupMenu::backgroundColourId, Colour (0xff1d1e22)); setColour (PopupMenu::textColourId, kText); setColour (PopupMenu::highlightedTextColourId, kInk);
-        setColour (ComboBox::textColourId, kText); setColour (ComboBox::arrowColourId, kText); setColour (TextButton::textColourOffId, kText); setColour (Label::textColourId, kText);
-        setColour (Slider::textBoxTextColourId, kText); setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack); setColour (Label::outlineColourId, Colours::transparentBlack);
+        setColour (PopupMenu::backgroundColourId, kPaper); setColour (PopupMenu::textColourId, kBlack); setColour (PopupMenu::highlightedBackgroundColourId, kBlack); setColour (PopupMenu::highlightedTextColourId, kPaper);
+        setColour (TooltipWindow::backgroundColourId, kPaper); setColour (TooltipWindow::textColourId, kBlack); setColour (TooltipWindow::outlineColourId, kBlack);
+        setColour (Label::outlineColourId, Colours::transparentBlack); setColour (Label::backgroundWhenEditingColourId, kPaper); setColour (Label::textWhenEditingColourId, kBlack); setColour (TextEditor::highlightColourId, kMarker.withAlpha (0.4f));
     }
-    void setAccent (Colour c) { accent = c; setColour (PopupMenu::highlightedBackgroundColourId, c); }
-    void drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& b) override
+    Font getPopupMenuFont() override { return silk (17); }
+    Font getLabelFont (Label&) override { return silk (15); }
+    void drawPopupMenuBackground (Graphics& g, int w, int h) override { g.fillAll (kPaper); g.setColour (kBlack); g.drawRect (0, 0, w, h, 2); }
+    void drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& b) override      // a printed window with a sliding legend
     {
-        auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (1); g.setGradientFill (ColourGradient (Colour (0xff101114), 0, 0, Colour (0xff25262b), 0, (float) h, false)); g.fillRoundedRectangle (r, 5);
-        g.setColour (b.hasKeyboardFocus (true) ? accent : Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (r, 5, 1.2f);
-        Path a; a.addTriangle (w - 18.0f, h * 0.42f, w - 8.0f, h * 0.42f, w - 13.0f, h * 0.62f); g.setColour (accent); g.fillPath (a);
+        const Rectangle<float> r (0, 0, (float) w, (float) h); g.setColour (Colour (0xff100f0e)); g.fillRect (r); auto in = r.reduced (3); g.setColour (kPaper); g.fillRect (in); g.setColour (Colours::black.withAlpha (0.3f)); g.fillRect (in.withHeight (3));
+        Path a; a.addTriangle (w - 15.0f, h * 0.44f, w - 7.0f, h * 0.44f, w - 11.0f, h * 0.62f); g.setColour (kBlack); g.fillPath (a); if (b.hasKeyboardFocus (true)) { g.setColour (kMarker); g.drawRect (r, 2); }
     }
-    void positionComboBoxText (ComboBox& b, Label& l) override { l.setBounds (6, 0, b.getWidth() - 26, b.getHeight()); l.setFont (FontOptions (14.0f)); }
-    void drawButtonBackground (Graphics& g, Button& b, const Colour&, bool over, bool down) override
+    void positionComboBoxText (ComboBox& b, Label& l) override { l.setBounds (4, 1, b.getWidth() - 20, b.getHeight() - 1); l.setFont (silk (14.5f)); l.setColour (Label::textColourId, kBlack); l.setMinimumHorizontalScale (0.75f); }
+    void drawButtonBackground (Graphics& g, Button& b, const Colour&, bool over, bool down) override   // embossed label-maker strip
     {
-        auto r = b.getLocalBounds().toFloat().reduced (1); g.setGradientFill (ColourGradient (Colour (0xff3a3c43).brighter (over ? 0.15f : 0), 0, 0, Colour (0xff1c1d21), 0, r.getBottom(), false)); g.fillRoundedRectangle (r, 5);
-        g.setColour (down || over || b.hasKeyboardFocus (true) ? accent : Colours::white.withAlpha (0.2f)); g.drawRoundedRectangle (r, 5, 1.2f);
+        auto r = b.getLocalBounds().toFloat().reduced (1, 2); if (down) r = r.translated (1, 1); else { g.setColour (Colours::black.withAlpha (0.3f)); g.fillRect (r.translated (1.5f, 2)); }
+        g.setColour (Colour (over ? 0xff3b1210 : 0xff1a1918)); g.fillRect (r); g.setColour (Colours::white.withAlpha (0.18f)); g.fillRect (r.withHeight (1.5f)); if (b.hasKeyboardFocus (true)) { g.setColour (kPaper); g.drawRect (r, 1.5f); }
     }
+    void drawButtonText (Graphics& g, TextButton& b, bool, bool down) override { g.setFont (typed (15.0f)); auto r = b.getLocalBounds().translated (down ? 1 : 0, down ? 1 : 0); const auto t = b.getButtonText().toUpperCase(); g.setColour (Colours::white.withAlpha (0.22f)); g.drawFittedText (t, r.translated (1, 1), Justification::centred, 1); g.setColour (Colours::white.withAlpha (b.isEnabled() ? 0.94f : 0.4f)); g.drawFittedText (t, r, Justification::centred, 1); }
     void drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, Slider& s) override
     {
-        const auto c = Rectangle<int> (x, y, w, h).toFloat().getCentre(); const float r = jmin (w, h) * 0.5f - 7, a = a0 + pos * (a1 - a0);
-        for (int i = 0; i <= 10; ++i) { const float t = a0 + i * 0.1f * (a1 - a0); g.setColour (i * 0.1f <= pos + 0.001f ? accent : Colours::white.withAlpha (0.28f)); g.drawLine ({ c.getPointOnCircumference (r + 2.5f, t), c.getPointOnCircumference (r + 6.5f, t) }, 2.0f); }
-        g.setColour (Colours::black.withAlpha (0.5f)); g.fillEllipse (Rectangle<float> (2 * r, 2 * r).withCentre (c.translated (0, 3)));
-        Path sk; for (int i = 0; i < 48; ++i) { const float t = i * MathConstants<float>::twoPi / 48 + a; const auto q = c.getPointOnCircumference (i % 2 ? r : r - 2.2f, t); i ? sk.lineTo (q) : sk.startNewSubPath (q); } sk.closeSubPath();
-        g.setGradientFill (ColourGradient (Colour (0xff3b3c41), c.x - r, c.y - r, Colour (0xff08080a), c.x + r, c.y + r, false)); g.fillPath (sk);
-        g.setGradientFill (ColourGradient (Colour (0xffd9dade), c.x - r * 0.5f, c.y - r * 0.6f, Colour (0xff6c6e74), c.x + r * 0.5f, c.y + r * 0.6f, false)); g.fillEllipse (Rectangle<float> (1.24f * r, 1.24f * r).withCentre (c));
-        g.setColour (kInk); g.drawLine ({ c.getPointOnCircumference (r * 0.12f, a), c.getPointOnCircumference (r * 0.6f, a) }, 3.0f); g.setColour (Colours::white); g.drawLine ({ c.getPointOnCircumference (r * 0.68f, a), c.getPointOnCircumference (r - 2, a) }, 2.4f);
-        if (s.hasKeyboardFocus (true)) { g.setColour (accent.withAlpha (0.6f)); g.drawEllipse (Rectangle<float> (2 * r + 16, 2 * r + 16).withCentre (c), 1.0f); }
+        const auto c = Rectangle<int> (x, y, w, h).toFloat().getCentre().translated (0, 2); const float r = jmin (w, h) * 0.5f - 13; const Colour ink ((uint32) (int64) s.getProperties()["ink"]);
+        g.setColour (ink); g.setFont (silk (11.5f)); for (int i = 0; i <= 10; ++i) { const float t = a0 + i * 0.1f * (a1 - a0); const auto q = c.getPointOnCircumference (r + 8.5f, t); if (i % 5 == 0) g.drawText (String (i), Rectangle<float> (18, 12).withCentre (q), Justification::centred); else g.drawLine (Line<float> (c.getPointOnCircumference (r + 4, t), c.getPointOnCircumference (r + 8, t)), 1.1f); }
+        knob (g, c, r, a0 + pos * (a1 - a0), (int) s.getProperties()["cap"], Colour ((uint32) (int64) s.getProperties()["tint"])); if (s.hasKeyboardFocus (true)) { g.setColour (kMarker); g.drawEllipse (Rectangle<float> (2 * r + 5, 2 * r + 5).withCentre (c), 1.5f); }
     }
-    void drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle, Slider&) override
+    void drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle, Slider& s) override
     {
-        const float cx = x + w * 0.5f; g.setColour (Colours::black.withAlpha (0.7f)); g.fillRoundedRectangle (cx - 3, (float) y, 6, (float) h, 3);
-        for (int i = 0; i <= 6; ++i) { g.setColour (Colours::white.withAlpha (i == 3 ? 0.6f : 0.25f)); g.fillRect (cx - 14, y + h * i / 6.0f, 28.0f, 1.0f); }
-        const Rectangle<float> t (cx - 13, pos - 9, 26, 18); g.setGradientFill (ColourGradient (Colour (0xffe8e8ea), 0, t.getY(), Colour (0xff75777c), 0, t.getBottom(), false)); g.fillRoundedRectangle (t, 3); g.setColour (accent); g.fillRect (cx - 13, pos - 1.5f, 26.0f, 3.0f);
+        const float cx = x + w * 0.5f; const Colour ink ((uint32) (int64) s.getProperties()["ink"]); for (int i = 0; i <= 12; ++i) { const float l = i % 6 == 0 ? 15.0f : i % 2 ? 7.0f : 10.0f; g.setColour (ink.withAlpha (0.85f)); g.fillRect (cx - l, y + h * i / 12.0f - 0.5f, 2 * l, 1.1f); }
+        g.setColour (Colour (0xff0d0c0b)); g.fillRect (cx - 3, (float) y - 4, 6.0f, h + 8.0f); const Rectangle<float> t (cx - 10, pos - 13, 20, 26); g.setColour (Colours::black.withAlpha (0.4f)); g.fillRect (t.translated (2, 3)); g.setColour (Colour (0xff242220)); g.fillRect (t); for (int i = 0; i < 7; ++i) { g.setColour (Colours::white.withAlpha (0.16f)); g.fillRect (t.getX() + 1, t.getY() + 3 + i * 3.4f, 18.0f, 1.0f); } g.setColour (Colour (0xfff2eee2)); g.fillRect (t.getX(), pos - 1.2f, 20.0f, 2.4f); if (s.hasKeyboardFocus (true)) { g.setColour (kMarker); g.drawRect (t.expanded (2), 1.5f); }
     }
-    void drawToggleButton (Graphics& g, ToggleButton& b, bool over, bool) override
+    void drawToggleButton (Graphics& g, ToggleButton& b, bool, bool down) override                    // footswitch with its lamp
     {
-        const float h = (float) b.getHeight(); const bool on = b.getToggleState(); const Point<float> c (h * 0.5f, h * 0.5f);
-        g.setGradientFill (ColourGradient (Colour (0xffe0e0e2), c.x - 9, c.y - 9, Colour (0xff5b5d62), c.x + 9, c.y + 9, false)); g.fillEllipse (Rectangle<float> (h - 6, h - 6).withCentre (c)); g.setColour (Colours::black.withAlpha (0.5f)); g.drawEllipse (Rectangle<float> (h - 14, h - 14).withCentre (c), 1.5f);
-        const Rectangle<float> led (h + 4, c.y - 6, 12, 12); if (on) { g.setGradientFill (ColourGradient (accent.withAlpha (0.7f), led.getCentreX(), led.getCentreY(), accent.withAlpha (0.0f), led.getCentreX() + 14, led.getCentreY(), true)); g.fillEllipse (led.expanded (8)); } g.setColour (on ? accent.brighter (0.5f) : Colour (0xff35161a)); g.fillEllipse (led);
-        g.setColour (over || b.hasKeyboardFocus (true) ? Colours::white : kText); g.setFont (FontOptions (15.0f, Font::bold)); g.drawText (on ? "ON" : "BYPASSED", (int) h + 24, 0, 100, (int) h, Justification::centredLeft);
+        const float h = (float) b.getHeight(); const Colour ink ((uint32) (int64) b.getProperties()["ink"]); stomp (g, { b.getWidth() * 0.5f, h * 0.5f + (down ? 1.0f : 0.0f) }, h * 0.33f); lamp (g, { b.getWidth() * 0.5f - h * 0.95f, h * 0.5f }, 5, b.getToggleState());
+        g.setColour (ink); g.setFont (silk (14)); g.drawText (b.getToggleState() ? "ON" : "OFF", (int) (b.getWidth() * 0.5f + h * 0.6f), 0, 40, (int) h, Justification::centredLeft); if (b.hasKeyboardFocus (true)) { g.setColour (kMarker); g.drawRect (b.getLocalBounds(), 1); }
     }
 };
 
 struct Control : Component
 {
-    Control (SteelProcessor& p, int i, const String& label, bool vertical, bool darkText) : name (label), dark (darkText)
+    Control (SteelProcessor& p, int i, const String& label, bool vertical, Colour inkC, int cap, uint32 tint) : name (label), ink (inkC)
     {
         const auto& k = kParams[i];
         if (k.choices) { box.addItemList (StringArray::fromTokens (k.choices, "|", ""), 1); addAndMakeVisible (box); box.setTitle (k.name); boxA = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (p.state, k.id, box); return; }
-        slider.setSliderStyle (vertical ? Slider::LinearVertical : Slider::RotaryHorizontalVerticalDrag); slider.setTextBoxStyle (Slider::TextBoxBelow, false, 74, 18); slider.setTitle (k.name);
-        slider.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack); slider.setColour (Slider::textBoxTextColourId, dark ? kInk : kText);
+        slider.setSliderStyle (vertical ? Slider::LinearVertical : Slider::RotaryHorizontalVerticalDrag); slider.setTextBoxStyle (Slider::TextBoxBelow, false, 70, 17); slider.setTitle (k.name);
+        slider.getProperties().set ("ink", (int64) ink.getARGB()); slider.getProperties().set ("cap", cap); slider.getProperties().set ("tint", (int64) tint);
+        slider.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack); slider.setColour (Slider::textBoxTextColourId, ink);
         addAndMakeVisible (slider); sliderA = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (p.state, k.id, slider);
         slider.setTextValueSuffix (vertical || String (k.unit).isEmpty() ? String() : " " + String (k.unit)); slider.setDoubleClickReturnValue (true, k.def);
     }
-    void paint (Graphics& g) override { g.setColour (dark ? kInk : kText); g.setFont (FontOptions (14.0f, Font::bold)); g.drawText (name, getLocalBounds().removeFromTop (18), Justification::centred); }
-    void resized() override { auto b = getLocalBounds().withTrimmedTop (18); if (boxA) box.setBounds (b.withSizeKeepingCentre (b.getWidth() - 8, 30)); else slider.setBounds (b); }
-    String name; bool dark; Slider slider; ComboBox box;
+    void paint (Graphics& g) override { g.setColour (ink); g.setFont (silk (14.5f)); g.drawFittedText (name, getLocalBounds().removeFromTop (17), Justification::centred, 1); }
+    void resized() override { auto b = getLocalBounds().withTrimmedTop (17); if (boxA) box.setBounds (b.withSizeKeepingCentre (b.getWidth() - 4, 28).translated (0, -8)); else slider.setBounds (b); }
+    String name; Colour ink; Slider slider; ComboBox box;
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> sliderA; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> boxA;
 };
 
-float val (SteelProcessor& p, int i) { return p.state.getRawParameterValue (kParams[i].id)->load(); }
-void setVal (SteelProcessor& p, int i, float v) { auto* q = p.state.getParameter (kParams[i].id); q->setValueNotifyingHost (q->convertTo0to1 (v)); }
-
-//============================================================================== signal chain
+//============================================================================== the board on the floor
 struct Chain : Component, SettableTooltipClient
 {
-    Chain (SteelProcessor& p, Look& l) : proc (p), look (l) { setTitle ("Signal chain"); setTooltip ("Drag a unit to move it. Click its light to switch it on or off."); }
-    float w() const { return getWidth() / (float) numB; }
-    int slotAt (float x) const { return jlimit (0, numB - 1, (int) (x / w())); }
-    std::function<void (int)> onSelect; int selected = bAmp;
+    Chain (SteelProcessor& p) : proc (p) { setTitle ("Pedalboard"); setTooltip ("Drag a unit to move it. The footswitches along the top turn units on and off."); }
+    float w() const { return (getWidth() - 40) / (float) numB; }
+    float left (int i) const { return 20 + i * w(); }
+    int slotAt (float x) const { return jlimit (0, numB - 1, (int) ((x - 20) / w())); }
+    std::function<void (int)> onSelect; int selected = bAmp; static constexpr float rail = 42;
 
-    void icon (Graphics& g, int b, Rectangle<float> r, bool on)
+    void unit (Graphics& g, int b, Rectangle<float> cell)
     {
-        const auto& f = info (b); const Colour c = Colour (f.colour).withMultipliedSaturation (on ? 1.0f : 0.35f).withMultipliedBrightness (on ? 1.0f : 0.6f);
+        const auto& f = info (b); const auto c = cell.getCentre(); g.saveState(); g.addTransform (AffineTransform::rotation ((float) ((b * 37) % 7 - 3) * 0.008f, c.x, c.y));
         if (f.kind == pedal)
         {
-            r = r.withSizeKeepingCentre (44, 62); g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (2, 4), 5); g.setGradientFill (ColourGradient (c.brighter (0.35f), r.getX(), r.getY(), c.darker (0.35f), r.getRight(), r.getBottom(), false)); g.fillRoundedRectangle (r, 5);
-            if (b == bWah || b == bPitch) { auto t = r.reduced (7, 6); g.setColour (Colour (0xff17181a)); g.fillRoundedRectangle (t, 3); g.setColour (Colours::white.withAlpha (0.22f)); for (float y = t.getY() + 5; y < t.getBottom() - 2; y += 6) g.fillRect (t.getX() + 3, y, t.getWidth() - 6, 2.0f); }
-            else if (b == bSix) { for (int i = 0; i < 6; ++i) { const float x = r.getX() + 6 + i * 5.8f; g.setColour (Colours::black.withAlpha (0.6f)); g.fillRect (x, r.getY() + 8, 2.0f, 28.0f); g.setColour (Colours::white); g.fillRect (x - 1.5f, r.getY() + 22 - val (proc, m100 + i) * 0.8f, 5.0f, 3.5f); } }
-            else { for (int i = 0; i < 2; ++i) { g.setColour (kInk); g.fillEllipse (r.getX() + 7 + i * 17, r.getY() + 8, 13, 13); g.setColour (Colours::white); g.fillRect (r.getX() + 12.7f + i * 17, r.getY() + 9, 1.8f, 6.0f); } }
-            g.setGradientFill (ColourGradient (Colour (0xffeeeeee), r.getCentreX() - 5, r.getBottom() - 16, Colour (0xff66686c), r.getCentreX() + 5, r.getBottom() - 6, false)); if (b != bWah && b != bPitch) g.fillEllipse (r.getCentreX() - 5.5f, r.getBottom() - 17, 11, 11);
+            const bool treadle = b == bWah || b == bPitch; auto r = cell.withSizeKeepingCentre (treadle ? 46.0f : b == bSix || b == bFlanger ? 64.0f : b == bChorus ? 68.0f : 50.0f, treadle ? 98.0f : b == bChorus ? 74.0f : 84.0f); metal (g, r, Colour (f.body), treadle ? 7.0f : 3.0f, b + 3, 0.8f, 5);
+            if (treadle) { auto t = r.reduced (5, 9); g.setColour (Colour (0xff111010)); g.fillRoundedRectangle (t, 4); for (float y = t.getY() + 6; y < t.getBottom() - 4; y += 5) { g.setColour (Colour (0xff3a3836)); g.fillRect (t.getX() + 3, y, t.getWidth() - 6, 2.2f); } }
+            else
+            {
+                if (b == bSix) for (int i = 0; i < 7; ++i) { const float x = r.getX() + 9 + i * 7.7f, y = r.getY() + 10; g.setColour (kBlack); g.fillRect (x - 0.8f, y, 1.8f, 32.0f); g.setColour (Colour (0xfff2eee2)); g.fillRect (x - 2.6f, y + 30 - norm (proc, m100 + i) * 28, 5.4f, 3.4f); }
+                else { const int n = (int) f.ids.size(); const float s = n > 3 ? 6.0f : 7.5f, gap = r.getWidth() / (n > 3 ? 4.0f : (float) n); for (int i = 0; i < n; ++i) knob (g, { r.getX() + gap * (i + 0.5f), r.getY() + 17 + (n == 3 && i == 1 ? 6.0f : 0.0f) }, s, (norm (proc, f.ids[(size_t) i]) - 0.5f) * 4.7f, f.cap, Colour (f.tint)); }
+                g.setColour (Colour (f.ink)); g.setFont (silk (11)); g.drawFittedText (f.title, r.withTop (r.getBottom() - 38).withHeight (13).toNearestInt(), Justification::centred, 1, 0.6f); stomp (g, { r.getCentreX(), r.getBottom() - 14 }, 6.5f);
+            }
         }
         else if (f.kind == rack)
         {
-            r = r.withSizeKeepingCentre (64, 34); g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (r.translated (2, 4)); g.setGradientFill (ColourGradient (c.brighter (0.5f), 0, r.getY(), c, 0, r.getBottom(), false)); g.fillRoundedRectangle (r, 2);
-            for (float y : { r.getY() + 7, r.getBottom() - 7 }) { screw (g, r.getX() + 5, y, 2); screw (g, r.getRight() - 5, y, 2); }
-            if (b == bMatch) { Path q; for (int i = 0; i < kBands; ++i) { const Point<float> pt (r.getX() + 11 + i * 2, r.getCentreY() - proc.curve[(size_t) i] * 0.8f); i ? q.lineTo (pt) : q.startNewSubPath (pt); } g.setColour (on ? look.accent : kDim); g.strokePath (q, PathStrokeType (1.8f)); }
-            else for (int i = 0; i < 4; ++i) { g.setColour (kInk); g.fillEllipse (r.getX() + 12 + i * 11, r.getCentreY() - 4.5f, 9, 9); g.setColour (on ? look.accent : kDim); g.fillRect (r.getX() + 15.8f + i * 11, r.getCentreY() - 4, 1.6f, 4.0f); }
+            auto r = cell.withSizeKeepingCentre (76, 40); metal (g, r, Colour (f.body), 1, b + 9, 0.6f, 5); for (float x : { r.getX() + 4, r.getRight() - 4 }) for (float y : { r.getY() + 8, r.getBottom() - 8 }) screw (g, x, y, 1.8f, x + y);
+            if (b == bMatch) { auto q = r.reduced (11, 7); g.setColour (kPaper); g.fillRect (q); Path l; for (int i = 0; i < kBands; ++i) { const Point<float> pt (q.getX() + 2 + i * (q.getWidth() - 4) / (kBands - 1), q.getCentreY() - proc.curve[(size_t) i] * 0.75f); i ? l.lineTo (pt) : l.startNewSubPath (pt); } g.setColour (kMarker); g.strokePath (l, PathStrokeType (1.2f)); }
+            else { const int n = jmin (4, (int) f.ids.size()); for (int i = 0; i < n; ++i) knob (g, { r.getX() + 16 + i * (n > 2 ? 14.5f : 22.0f), r.getCentreY() + 4 }, n > 2 ? 5.5f : 7.0f, (norm (proc, f.ids[(size_t) i]) - 0.5f) * 4.7f, f.cap, Colour (f.tint)); g.setColour (Colour (f.ink)); g.setFont (silk (9.5f)); g.drawFittedText (f.title, r.reduced (9, 3).removeFromTop (10).toNearestInt(), Justification::centredLeft, 1, 0.7f); }
         }
-        else if (f.kind == ampK) { r = r.withSizeKeepingCentre (68, 40); const auto& a = kAmpArt[(int) val (proc, ampModel)]; tolex (g, r, Colour (a.shell).withMultipliedBrightness (on ? 1.3f : 0.7f), 4); weave (g, r.reduced (5).removeFromTop (16), Colour (a.cloth)); auto pl = r.reduced (5).removeFromBottom (11); g.setColour (Colour (a.plate)); g.fillRect (pl); g.setColour (Colour (a.ink)); for (int i = 0; i < 6; ++i) g.fillEllipse (pl.getX() + 5 + i * 9, pl.getCentreY() - 2.5f, 5, 5); }
-        else { r = r.withSizeKeepingCentre (56, 60); tolex (g, r, Colour (0xff242529).withMultipliedBrightness (on ? 1.2f : 0.7f), 4); weave (g, r.reduced (5), Colour (0xff1c1d20)); const bool two = (int) val (proc, cabModel) == 0; for (int i = 0; i < (two ? 2 : 4); ++i) speaker (g, { r.getX() + 17 + (i % 2) * 22, two ? r.getCentreY() : r.getY() + 19 + (i / 2) * 22 }, 10); }
+        else if (f.kind == ampK) { const auto& a = ampArt (proc); auto r = cell.withSizeKeepingCentre (78, 48); tolex (g, r, Colour (a.shell), 4, 5); cloth (g, r.reduced (5).removeFromTop (20), Colour (a.cloth)); auto pl = r.reduced (5).removeFromBottom (15); brushed (g, pl, Colour (a.plate), 3); for (int i = 0; i < 5; ++i) knob (g, { pl.getX() + 9 + i * 12.5f, pl.getCentreY() }, 4.4f, (norm (proc, gain + i) - 0.5f) * 4.7f, a.cap, kBlack); }
+        else { auto r = cell.withSizeKeepingCentre (66, 78); tolex (g, r, Colour (ampArt (proc).shell), 4, 5); auto q = r.reduced (5); cloth (g, q, Colour (ampArt (proc).cloth)); const bool two = (int) val (proc, cabModel) == 0; for (int i = 0; i < (two ? 2 : 4); ++i) { g.setColour (Colours::black.withAlpha (0.45f)); g.fillEllipse (Rectangle<float> (24, 24).withCentre ({ r.getX() + (i % 2 ? 46.0f : 20.0f), two ? r.getCentreY() : r.getY() + (i / 2 ? 54.0f : 24.0f) })); } }
+        g.restoreState();
     }
     void paint (Graphics& g) override
     {
-        auto b = getLocalBounds().toFloat(); g.setGradientFill (ColourGradient (Colour (0xff1b1612), 0, 0, Colour (0xff0e0c0b), 0, b.getBottom(), false)); g.fillRoundedRectangle (b, 8);
-        Random rn (4); for (int i = 0; i < 26; ++i) { g.setColour (Colours::white.withAlpha (0.012f + 0.012f * rn.nextFloat())); g.fillRect (0.0f, rn.nextFloat() * b.getHeight(), b.getWidth(), 1.0f + rn.nextFloat() * 2); }
-        const float cy = 58; Path cable; cable.startNewSubPath (0, cy); for (int i = 0; i < numB; ++i) { const float x = i * w(); cable.cubicTo (x + 4, cy + 12, x + w() - 4, cy + 12, x + w(), cy); }
-        g.setColour (Colours::black.withAlpha (0.6f)); g.strokePath (cable, PathStrokeType (7), AffineTransform::translation (0, 3)); g.setColour (look.accent.darker (0.3f)); g.strokePath (cable, PathStrokeType (4)); g.setColour (Colours::white.withAlpha (0.25f)); g.strokePath (cable, PathStrokeType (1), AffineTransform::translation (0, -1));
-        for (int i = 0; i < numB; ++i) if (i != drag) slot (g, i, i * w(), 1.0f);
-        if (drag >= 0) { const int t = slotAt (mx); g.setColour (look.accent); g.fillRoundedRectangle (t * w() + (t > drag ? w() - 3 : 0), 6, 4, b.getHeight() - 12, 2); slot (g, drag, mx - w() * 0.5f, 0.85f); }
-        if (hasKeyboardFocus (true)) { g.setColour (look.accent.withAlpha (0.7f)); g.drawRoundedRectangle (b.reduced (1), 8, 1.2f); }
+        auto b = getLocalBounds().toFloat(); auto board = b.withTrimmedTop (4); g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect (b.withHeight (8)); g.setColour (Colour (0xff2a2622)); g.fillRect (board);
+        Random rn (31); for (int i = 0; i < 420; ++i) { g.setColour ((rn.nextInt (4) ? Colours::black : Colours::white).withAlpha (0.03f + rn.nextFloat() * 0.05f)); g.fillRect (rn.nextFloat() * b.getWidth(), rail + rn.nextFloat() * b.getHeight(), 30 + rn.nextFloat() * 190, 1.0f); }   // carpet nap
+        rub (g, boxPath (board), 1.3f);
+        const float cy = rail + 62; for (int i = 0; i < numB - 1; ++i) { const float x0 = left (i) + w() * 0.5f, x1 = left (i + 1) + w() * 0.5f, sag = 40 + (float) ((i * 53) % 17); Path c; c.startNewSubPath (x0, cy); c.cubicTo (x0 + 20, cy + sag, x1 - 20, cy + sag, x1, cy); g.setColour (Colours::black.withAlpha (0.35f)); g.strokePath (c, PathStrokeType (6), AffineTransform::translation (2, 4)); g.setColour (Colour (0xff0e0d0d)); g.strokePath (c, PathStrokeType (4.4f)); g.setColour (Colours::white.withAlpha (0.13f)); g.strokePath (c, PathStrokeType (1), AffineTransform::translation (-0.8f, -1)); }
+        const Rectangle<float> rl (6, 8, b.getWidth() - 12, rail - 8); metal (g, rl, Colour (0xff5b5953), 1, 77, 1.2f, 4);
+        for (int i = 0; i < numB; ++i) { const bool on = val (proc, kOnParam[proc.blockAt (i)]) > 0.5f; const float cx = left (i) + w() * 0.5f; stomp (g, { cx + 7, rl.getCentreY() }, 10); lamp (g, { cx - 17, rl.getCentreY() }, 4.2f, on); }
+        for (int i = 0; i < numB; ++i) if (i != drag) slot (g, i, left (i), 0);
+        if (drag >= 0) { const int t = slotAt (mx); g.setColour (kMarker); g.fillRect (left (t) + (t > drag ? w() - 2 : 0), rail + 6, 3.0f, b.getHeight() - rail - 12); slot (g, drag, mx - w() * 0.5f, -7); }
+        if (hasKeyboardFocus (true)) { g.setColour (kPaper.withAlpha (0.8f)); g.drawRect (b.reduced (1), 1.0f); }
     }
-    void slot (Graphics& g, int i, float x, float alpha)
+    void slot (Graphics& g, int i, float x, float lift)
     {
-        const int b = proc.blockAt (i); const bool on = val (proc, kOnParam[b]) > 0.5f; Rectangle<float> r (x, 0, w(), (float) getHeight()); g.saveState(); if (alpha < 1) g.setOpacity (alpha);
-        if (b == selected) { g.setColour (look.accent.withAlpha (0.20f)); g.fillRoundedRectangle (r.reduced (3, 5), 6); g.setColour (look.accent); g.drawRoundedRectangle (r.reduced (3, 5), 6, 1.6f); }
-        icon (g, b, r.withTrimmedTop (18).withHeight (78), on);
-        const Point<float> l (r.getCentreX(), 17); if (on) { g.setGradientFill (ColourGradient (look.accent.withAlpha (0.8f), l.x, l.y, look.accent.withAlpha (0.0f), l.x + 11, l.y, true)); g.fillEllipse (Rectangle<float> (22, 22).withCentre (l)); } g.setColour (on ? look.accent.brighter (0.6f) : Colour (0xff3b2022)); g.fillEllipse (Rectangle<float> (9, 9).withCentre (l));
-        g.setColour (on ? kText : kDim); g.setFont (FontOptions (14.0f, Font::bold)); g.drawText (info (b).name, r.withTop (98).withHeight (20), Justification::centred); g.restoreState();
+        const int b = proc.blockAt (i); const bool sel = b == selected, on = val (proc, kOnParam[b]) > 0.5f; unit (g, b, { x, rail + 6 + lift, w(), 112 });
+        const Rectangle<float> t (x + 8, (float) getHeight() - 31 + lift, w() - 16, 21); tape (g, t, sel ? kMarker : on ? kTape : kTape.darker (0.35f), b + 50); g.setColour (sel ? Colour (0xfffbf5e6) : kBlack); g.setFont (hand (17)); g.drawFittedText (info (b).name, t.toNearestInt(), Justification::centred, 1, 0.8f);
     }
-    void mouseDown (const MouseEvent& e) override { grabKeyboardFocus(); down = slotAt (e.position.x); const int b = proc.blockAt (down); if (e.position.y < 28) { toggle (b); down = -1; } else choose (b); }
+    void mouseDown (const MouseEvent& e) override { grabKeyboardFocus(); down = slotAt (e.position.x); const int b = proc.blockAt (down); if (e.position.y < rail) { toggle (b); down = -1; } else choose (b); }
     void mouseDrag (const MouseEvent& e) override { if (down >= 0 && e.getDistanceFromDragStart() > 6) { drag = down; mx = e.position.x; repaint(); } }
     void mouseUp (const MouseEvent& e) override { if (drag >= 0) proc.moveBlock (drag, slotAt (e.position.x)); drag = down = -1; repaint(); }
-    void mouseDoubleClick (const MouseEvent& e) override { if (e.position.y >= 28) toggle (proc.blockAt (slotAt (e.position.x))); }
-    void mouseMove (const MouseEvent& e) override { setMouseCursor (e.position.y < 28 ? MouseCursor::PointingHandCursor : MouseCursor::DraggingHandCursor); }
+    void mouseDoubleClick (const MouseEvent& e) override { if (e.position.y >= rail) toggle (proc.blockAt (slotAt (e.position.x))); }
+    void mouseMove (const MouseEvent& e) override { setMouseCursor (e.position.y < rail ? MouseCursor::PointingHandCursor : MouseCursor::DraggingHandCursor); }
     bool keyPressed (const KeyPress& k) override
     {
         int at = 0; for (int i = 0; i < numB; ++i) if (proc.blockAt (i) == selected) at = i; const int d = k.getKeyCode() == KeyPress::leftKey ? -1 : k.getKeyCode() == KeyPress::rightKey ? 1 : 0;
@@ -187,170 +225,222 @@ struct Chain : Component, SettableTooltipClient
     }
     void toggle (int b) { setVal (proc, kOnParam[b], val (proc, kOnParam[b]) > 0.5f ? 0.0f : 1.0f); repaint(); }
     void choose (int b) { selected = b; if (onSelect) onSelect (b); repaint(); }
-    SteelProcessor& proc; Look& look; int down = -1, drag = -1; float mx = 0;
+    SteelProcessor& proc; int down = -1, drag = -1; float mx = 0;
 };
 
-//============================================================================== the amp, cabinet and microphone picture
+//============================================================================== the stack
 struct Stage : Component, SettableTooltipClient
 {
-    Stage (SteelProcessor& p, Look& l) : proc (p), look (l) { setTitle ("Amp and cabinet"); setTooltip ("Click the amp or cabinet to edit it. Drag the microphone to move it."); }
+    Stage (SteelProcessor& p) : proc (p) { setTitle ("Amp and cabinet"); setTooltip ("Click the amp or cabinet to edit it. Drag the microphone to move it."); }
     std::function<void (int)> onSelect;
-    Rectangle<float> head() const { return { 46, 34, 348, 104 }; }
-    Rectangle<float> box() const { return (int) val (proc, cabModel) == 0 ? Rectangle<float> (46, 146, 348, 196) : (int) val (proc, cabModel) == 3 ? Rectangle<float> (32, 144, 376, 262) : Rectangle<float> (46, 144, 348, 256); }
-    float radius() const { return (int) val (proc, cabModel) == 0 ? 72.0f : 54.0f; }
-    Point<float> target() const { auto b = box(); return (int) val (proc, cabModel) == 0 ? Point<float> (b.getX() + b.getWidth() * 0.73f, b.getCentreY()) : Point<float> (b.getX() + b.getWidth() * 0.73f, b.getY() + b.getHeight() * 0.28f); }
+    int cm() const { return (int) val (proc, cabModel); }
+    Rectangle<float> box() const { return cm() == 0 ? Rectangle<float> (34, 306, 336, 214) : cm() == 3 ? Rectangle<float> (18, 182, 368, 340) : Rectangle<float> (32, 200, 340, 320); }
+    Rectangle<float> head() const { return { 40, box().getY() - 112, 324, 108 }; }
+    float radius() const { return cm() == 0 ? 74.0f : cm() == 3 ? 74.0f : 68.0f; }
+    Point<float> spk (int i) const { auto b = box(); return { b.getX() + b.getWidth() * (i % 2 ? 0.735f : 0.265f), cm() == 0 ? b.getCentreY() : b.getY() + b.getHeight() * (i / 2 ? 0.735f : 0.265f) }; }
+    Point<float> target() const { return spk (1); }
     Point<float> micTip() const { const float d = val (proc, micPos) / 10 * radius() * 0.95f; return target().translated (d * 0.8f, d * 0.6f); }
     void paint (Graphics& g) override
     {
-        auto b = getLocalBounds().toFloat(); g.setGradientFill (ColourGradient (look.accent.withAlpha (0.30f).overlaidWith (Colour (0x30000000)), 220, 110, Colour (0xff0c0c0e), 220, 460, true)); g.fillRoundedRectangle (b, 8);
-        g.setGradientFill (ColourGradient (Colour (0xff2a211b), 0, 392, Colour (0xff100c0a), 0, b.getBottom(), false)); g.fillRect (b.withTop (392)); for (int i = 0; i < 9; ++i) { g.setColour (Colours::black.withAlpha (0.4f)); g.drawLine (220 + (i - 4) * 60.0f, 392, 220 + (i - 4) * 105.0f, b.getBottom(), 1.0f); }
-        const bool aOn = val (proc, ampOn) > 0.5f, cOn = val (proc, cabOn) > 0.5f; const auto& a = kAmpArt[jlimit (0, 4, (int) val (proc, ampModel))]; const int cm = (int) val (proc, cabModel);
-        auto cb = box(); tolex (g, cb, Colour (a.shell), 9); auto gr = cb.reduced (14); g.setColour (Colours::black); g.fillRect (gr.expanded (2)); weave (g, gr, Colour (a.cloth));
-        if (cm == 0) for (int i = 0; i < 2; ++i) speaker (g, { cb.getX() + cb.getWidth() * (i ? 0.73f : 0.27f), cb.getCentreY() }, radius()); else for (int i = 0; i < 4; ++i) speaker (g, { cb.getX() + cb.getWidth() * (i % 2 ? 0.73f : 0.27f), cb.getY() + cb.getHeight() * (i / 2 ? 0.72f : 0.28f) }, radius());
-        g.saveState(); g.reduceClipRegion (gr.toNearestInt()); g.setColour (Colours::black.withAlpha (0.28f)); for (float x = gr.getX(); x < gr.getRight(); x += 4) g.fillRect (x, gr.getY(), 1.0f, gr.getHeight()); for (float y = gr.getY(); y < gr.getBottom(); y += 4) g.fillRect (gr.getX(), y, gr.getWidth(), 1.0f); if (! cOn) { g.setColour (Colours::black.withAlpha (0.55f)); g.fillRect (gr); } g.restoreState();
-        corners (g, cb, 20);
+        const auto& a = ampArt (proc); auto cb = box(); g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (cb.getX() - 6, cb.getBottom() - 8, cb.getWidth() + 30, 22);
+        tolex (g, cb, Colour (a.shell), 7, 12); auto gr = cb.reduced (15); g.setColour (Colour (0xff0b0a0a)); g.fillRect (gr.expanded (3)); cloth (g, gr, Colour (a.cloth));
+        g.saveState(); g.reduceClipRegion (gr.toNearestInt()); for (int i = 0; i < (cm() == 0 ? 2 : 4); ++i) { const auto c = spk (i); const float r = radius(); for (float k : { 1.0f, 0.93f }) { g.setColour (Colours::black.withAlpha (0.26f)); g.fillEllipse (Rectangle<float> (2 * r * k, 2 * r * k).withCentre (c)); } g.setColour (Colours::white.withAlpha (0.05f)); g.fillEllipse (Rectangle<float> (0.62f * r, 0.62f * r).withCentre (c.translated (-2, -2))); g.setColour (Colours::black.withAlpha (0.22f)); g.drawEllipse (Rectangle<float> (0.62f * r, 0.62f * r).withCentre (c), 2.0f); } g.restoreState();
+        g.setColour (Colour (0xffc9c4b6).withAlpha (0.75f)); g.drawRect (gr.expanded (3), 1.6f); corners (g, cb, 26); { const Rectangle<float> bd (gr.getX() + 10, gr.getBottom() - 26, 74, 17); g.setColour (Colour (0xffb9b5aa)); g.fillRect (bd); g.setColour (kBlack); g.drawRect (bd, 1.0f); g.setFont (silk (13)); g.drawText (cm() == 0 ? "2 x 12" : "4 x 12", bd, Justification::centred); }
 
-        auto h = head(); g.setColour (Colour (0xff0b0b0c)); g.fillRoundedRectangle (h.getCentreX() - 58, h.getY() - 13, 116, 18, 8); g.setColour (Colour (0xff3b3c40)); g.drawRoundedRectangle (h.getCentreX() - 58, h.getY() - 13, 116, 18, 8, 1.5f);
-        tolex (g, h, Colour (a.shell), 9); auto in = h.reduced (13, 11); auto top = in.removeFromTop (42); weave (g, top, Colour (a.cloth));
-        if ((int) val (proc, ampModel) == 4) for (int i = 0; i < 4; ++i) { const Point<float> t (top.getX() + 62 + i * 66, top.getCentreY()); const Colour glow (0xffff8a2b); if (aOn) { g.setGradientFill (ColourGradient (glow.withAlpha (0.85f), t.x, t.y, glow.withAlpha (0.0f), t.x + 26, t.y, true)); g.fillEllipse (Rectangle<float> (52, 52).withCentre (t)); } g.setColour (Colours::white.withAlpha (0.25f)); g.drawRoundedRectangle (Rectangle<float> (15, 34).withCentre (t), 7, 1.4f); }
-        else { const Rectangle<float> badge = top.withSizeKeepingCentre (182, 26); g.setGradientFill (ColourGradient (Colour (0xffd8d9dc), 0, badge.getY(), Colour (0xff6d6f75), 0, badge.getBottom(), false)); g.fillRoundedRectangle (badge, 3); g.setColour (kInk); g.setFont (FontOptions (15.0f, Font::bold | Font::italic)); g.drawText (a.name, badge, Justification::centred); }
-        auto pl = in.withTrimmedTop (4); g.setGradientFill (ColourGradient (Colour (a.plate).brighter (0.25f), 0, pl.getY(), Colour (a.plate).darker (0.2f), 0, pl.getBottom(), false)); g.fillRoundedRectangle (pl, 2);
-        const int ks[] = { gain, bass, mid, treble, pres, hotAmp, wetAmp }; for (int i = 0; i < 7; ++i) { const Point<float> c (pl.getX() + 34 + i * 38.0f, pl.getCentreY()); const auto& k = kParams[ks[i]]; const float t = (val (proc, ks[i]) - k.lo) / (k.hi - k.lo), an = (t - 0.5f) * 4.7f; g.setColour (Colour (a.ink).withAlpha (0.5f)); g.drawEllipse (Rectangle<float> (25, 25).withCentre (c), 1.0f); g.setColour (kInk); g.fillEllipse (Rectangle<float> (21, 21).withCentre (c)); g.setColour (Colours::white); g.drawLine ({ c, c.getPointOnCircumference (9.5f, an) }, 2.0f); }
-        const Point<float> jl (pl.getRight() - 17, pl.getCentreY()); if (aOn) { g.setGradientFill (ColourGradient (look.accent, jl.x, jl.y, look.accent.withAlpha (0.0f), jl.x + 16, jl.y, true)); g.fillEllipse (Rectangle<float> (32, 32).withCentre (jl)); } g.setColour (aOn ? look.accent.brighter (0.8f) : Colour (0xff3b2022)); g.fillEllipse (Rectangle<float> (10, 10).withCentre (jl)); corners (g, h, 17);
+        auto h = head(); Path strap; strap.startNewSubPath (h.getCentreX() - 62, h.getY() + 3); strap.cubicTo (h.getCentreX() - 40, h.getY() - 17, h.getCentreX() + 40, h.getY() - 17, h.getCentreX() + 62, h.getY() + 3); g.setColour (Colour (0xff100f0e)); g.strokePath (strap, PathStrokeType (10, PathStrokeType::curved, PathStrokeType::rounded)); for (float s : { -62.0f, 62.0f }) { g.setColour (kSteel); g.fillRect (h.getCentreX() + s - 9, h.getY() - 5, 18.0f, 8.0f); }
+        tolex (g, h, Colour (a.shell), 7, 8); auto in = h.reduced (14, 12); auto top = in.removeFromTop (40); cloth (g, top, Colour (a.cloth));
+        { g.setFont (face ({ "Georgia", "Times New Roman" }, 25, Font::bold | Font::italic)); g.setColour (Colours::black.withAlpha (0.7f)); g.drawText ("Southern Steel", top.translated (1.5f, 2), Justification::centred); g.setColour (Colour (0xffd6d1c4)); g.drawText ("Southern Steel", top, Justification::centred); }
+        auto pl = in.withTrimmedTop (5); brushed (g, pl, Colour (a.plate), 8); const int ks[] = { gain, bass, mid, treble, pres }; for (int i = 0; i < 5; ++i) { const Point<float> c (pl.getX() + 22 + i * 34.0f, pl.getCentreY()); for (int t = 0; t <= 10; t += 2) { g.setColour (Colour (a.ink)); const float an = (t / 10.0f - 0.5f) * 4.7f; g.drawLine (Line<float> (c.getPointOnCircumference (12, an), c.getPointOnCircumference (14.5f, an)), 1.0f); } knob (g, c, 10.5f, (norm (proc, ks[i]) - 0.5f) * 4.7f, a.cap, kBlack); }
+        g.setColour (Colour (a.ink)); g.setFont (silk (13.5f)); g.drawFittedText (a.name, pl.withTrimmedLeft (188).withTrimmedRight (30).toNearestInt(), Justification::centred, 1); lamp (g, { pl.getRight() - 15, pl.getCentreY() }, 5.5f, val (proc, ampOn) > 0.5f); corners (g, h, 20);
 
-        const auto m = micTip(); const float ang = 0.62f; g.setColour (Colours::black.withAlpha (0.45f)); g.drawLine (m.x + 24, m.y + 24, 424, b.getBottom(), 7); g.setColour (Colour (0xff55575d)); g.drawLine (m.x + 20, m.y + 18, 420, b.getBottom(), 4);
-        g.saveState(); g.addTransform (AffineTransform::rotation (ang, m.x, m.y)); const bool m58 = val (proc, mic) > 0.5f;
-        g.setGradientFill (ColourGradient (Colour (0xff62646b), m.x, m.y - 9, Colour (0xff17181b), m.x, m.y + 9, false)); g.fillRoundedRectangle (m.x + 12, m.y - 7, 62, 14, 5);
-        if (m58) { g.setGradientFill (ColourGradient (Colour (0xffd3d4d8), m.x, m.y - 13, Colour (0xff5b5d63), m.x + 20, m.y + 13, false)); g.fillEllipse (m.x - 8, m.y - 13, 28, 26); g.setColour (Colours::black.withAlpha (0.35f)); for (int i = 0; i < 6; ++i) { g.drawLine (m.x - 6 + i * 4.6f, m.y - 11, m.x - 6 + i * 4.6f, m.y + 11, 0.8f); g.drawLine (m.x - 7, m.y - 9 + i * 3.8f, m.x + 19, m.y - 9 + i * 3.8f, 0.8f); } }
-        else { g.setColour (Colour (0xff2b2c30)); g.fillRoundedRectangle (m.x - 6, m.y - 9, 24, 18, 4); g.setColour (Colour (0xff9b9da3)); g.fillRect (m.x + 13, m.y - 9, 3.0f, 18.0f); for (int i = 0; i < 3; ++i) g.drawLine (m.x - 3 + i * 5.0f, m.y - 6, m.x - 3 + i * 5.0f, m.y + 6, 1.0f); }
+        const auto m = micTip(); Path boom; boom.startNewSubPath (m.x + 46, m.y + 34); boom.lineTo (392, 556); g.setColour (Colours::black.withAlpha (0.35f)); g.strokePath (boom, PathStrokeType (6), AffineTransform::translation (4, 5)); g.setColour (Colour (0xff1a1918)); g.strokePath (boom, PathStrokeType (5)); g.setColour (Colours::white.withAlpha (0.25f)); g.strokePath (boom, PathStrokeType (1), AffineTransform::translation (-1.2f, 0));
+        g.saveState(); g.addTransform (AffineTransform::rotation (0.62f, m.x, m.y)); g.setColour (Colours::black.withAlpha (0.4f)); g.fillRoundedRectangle (m.x - 2, m.y - 3, 82, 17, 5); g.setColour (Colour (0xff3a3937)); g.fillRoundedRectangle (m.x + 14, m.y - 7, 66, 14, 3); g.setColour (Colours::white.withAlpha (0.25f)); g.fillRect (m.x + 18, m.y - 5, 58.0f, 1.6f);
+        if (val (proc, mic) > 0.5f) { g.setColour (Colour (0xffa3a19a)); g.fillEllipse (m.x - 8, m.y - 13, 29, 26); g.saveState(); Path ball; ball.addEllipse (m.x - 8, m.y - 13, 29, 26); g.reduceClipRegion (ball); g.setColour (Colour (0xff45433f)); for (int i = -8; i < 9; ++i) { g.drawLine (m.x + 6 + i * 4 - 14, m.y - 14, m.x + 6 + i * 4 + 14, m.y + 14, 0.8f); g.drawLine (m.x + 6 + i * 4 + 14, m.y - 14, m.x + 6 + i * 4 - 14, m.y + 14, 0.8f); } g.restoreState(); g.setColour (Colour (0xff6f6d67)); g.fillRect (m.x + 17, m.y - 11, 4.0f, 22.0f); }
+        else { g.setColour (Colour (0xff232220)); g.fillRoundedRectangle (m.x - 6, m.y - 9, 24, 18, 3); g.setColour (Colour (0xffa3a19a)); g.fillRect (m.x + 14, m.y - 9, 3.0f, 18.0f); g.setColour (Colour (0xff77756f)); for (int i = 0; i < 4; ++i) g.fillRect (m.x - 3 + i * 4.0f, m.y - 6, 1.2f, 12.0f); }
         g.restoreState();
-        g.setColour (kDim); g.setFont (FontOptions (14.0f)); g.drawText (String (StringArray::fromTokens (kParams[cabModel].choices, "|", "")[cm]) + (val (proc, cabMode) > 0.5f ? "  -  IR: " + (proc.irName().isEmpty() ? String ("none loaded") : proc.irName()) : String()), 14, getHeight() - 26, 330, 20, Justification::centredLeft);
     }
     void mouseDown (const MouseEvent& e) override { mv = e.position.getDistanceFrom (micTip()) < 34; if (mv) { proc.state.getParameter ("micPos")->beginChangeGesture(); if (onSelect) onSelect (bCab); } else if (onSelect && head().contains (e.position)) onSelect (bAmp); else if (onSelect && box().contains (e.position)) onSelect (bCab); }
     void mouseDrag (const MouseEvent& e) override { if (mv) { setVal (proc, micPos, jlimit (0.0f, 10.0f, 10 * e.position.getDistanceFrom (target()) / (radius() * 0.95f))); repaint(); } }
     void mouseUp (const MouseEvent&) override { if (mv) proc.state.getParameter ("micPos")->endChangeGesture(); mv = false; }
     void mouseMove (const MouseEvent& e) override { setMouseCursor (e.position.getDistanceFrom (micTip()) < 34 ? MouseCursor::DraggingHandCursor : MouseCursor::PointingHandCursor); }
-    SteelProcessor& proc; Look& look; bool mv = false;
+    SteelProcessor& proc; bool mv = false;
 };
 
-//============================================================================== the selected unit, drawn as hardware
-struct Unit : Component
+//============================================================================== the setlist: pick an album
+struct Setlist : Component, SettableTooltipClient
 {
-    Unit (SteelProcessor& p, Look& l) : proc (p), look (l)
+    Setlist (SteelProcessor& p) : proc (p) { setTitle ("Album"); setTooltip ("Click an album to load its tone."); setWantsKeyboardFocus (true); }
+    std::function<void (int)> onPick; static constexpr float top = 58, row = 27.4f;
+    void paint (Graphics& g) override
     {
-        for (auto* b : { &left, &right, &ir, &ref, &learn, &album }) addChildComponent (*b); addAndMakeVisible (power);
-        left.onClick = [this] { shift (-1); }; right.onClick = [this] { shift (1); };
-        ir.onClick = [this] { pick ("Choose a cabinet impulse response", [this] (const File& f) { if (proc.loadIr (f)) setVal (proc, cabMode, 1); else warn(); }); };
+        g.addTransform (AffineTransform::rotation (0.012f, 110, 20)); const Rectangle<float> r (6, 10, 206, 364); auto p = boxPath (r); shadow (g, p, 5); g.setColour (kPaper); g.fillPath (p); rub (g, p, 0.7f);
+        g.setColour (Colours::black.withAlpha (0.07f)); g.fillRect (r.getX(), r.getY() + 121, r.getWidth(), 1.5f); g.fillRect (r.getX(), r.getY() + 243, r.getWidth(), 1.5f); g.setColour (Colours::white.withAlpha (0.4f)); g.fillRect (r.getX(), r.getY() + 122.5f, r.getWidth(), 1.0f);
+        tape (g, { 74, 2, 70, 20 }, Colour (0xffcfc5a4).withAlpha (0.92f), 2); g.setColour (kBlack); g.setFont (hand (25)); g.drawText ("TONES", 20, 26, 120, 28, Justification::centredLeft); g.drawLine (20, 53, 98, 51, 2.0f);
+        for (int i = 0; i < (int) presets().size(); ++i)
+        {
+            static const char* shortName[] = { "Metal Magic", "Projects in the Jungle", "I Am the Night", "Power Metal", "Cowboys from Hell", "Vulgar Display", "Far Beyond Driven", "Southern Trendkill", "Reinventing the Steel", "New Found Power", "Rebel Meets Rebel" };
+            const Rectangle<float> q (18, top + i * row, 186, row); const bool sel = i == proc.album(); g.setColour (i == hover && ! sel ? kMarker : kBlack); g.setFont (hand (19)); g.drawFittedText (shortName[i], q.withTrimmedRight (30).toNearestInt(), Justification::centredLeft, 1, 0.75f); g.setFont (hand (15)); g.setColour (Colour (0xff4d4942)); g.drawText (String ("'") + String (presets()[(size_t) i].year).substring (2), q.withLeft (174), Justification::centredLeft);
+            if (sel) { Path m; const auto c = q.withTrimmedRight (26).expanded (6, 0).getCentre(); Random rn (i + 2); for (int k = 0; k <= 40; ++k) { const float t = -2.2f + k * MathConstants<float>::twoPi * 1.07f / 40, wob = 1 + (rn.nextFloat() - 0.5f) * 0.025f + k * 0.0016f; const Point<float> pt (c.x + std::cos (t) * 86 * wob, c.y + std::sin (t) * 14.5f * wob); k ? m.lineTo (pt) : m.startNewSubPath (pt); } g.setColour (kMarker.withAlpha (0.9f)); g.strokePath (m.createPathWithRoundedCorners (6), PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
+        }
+        if (hasKeyboardFocus (true)) { g.setColour (kMarker); g.drawRect (r.reduced (3), 1.0f); }
+    }
+    int at (float y) const { const int i = (int) std::floor ((y - top) / row); return isPositiveAndBelow (i, (int) presets().size()) ? i : -1; }
+    void mouseMove (const MouseEvent& e) override { const int h = at (e.position.y); setMouseCursor (h >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const MouseEvent&) override { hover = -1; repaint(); }
+    void mouseDown (const MouseEvent& e) override { grabKeyboardFocus(); if (const int i = at (e.position.y); i >= 0 && onPick) onPick (i); }
+    bool keyPressed (const KeyPress& k) override { const int d = k.getKeyCode() == KeyPress::upKey ? -1 : k.getKeyCode() == KeyPress::downKey ? 1 : 0; if (d == 0) return false; if (onPick) onPick (jlimit (0, (int) presets().size() - 1, proc.album() + d)); return true; }
+    void focusGained (FocusChangeType) override { repaint(); } void focusLost (FocusChangeType) override { repaint(); }
+    SteelProcessor& proc; int hover = -1;
+};
+
+//============================================================================== needle meters
+struct Meters : Component
+{
+    Meters (SteelProcessor& p) : proc (p) { setTitle ("Level meters"); }
+    void tick() { auto go = [] (float& n, float v) { const float t = jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (v, -60.0f) + 40) / 43); n += (t - n) * (t > n ? 0.55f : 0.16f); }; const float a = in, b = out; go (in, proc.inPeak); go (out, proc.outPeak); if (std::abs (a - in) + std::abs (b - out) > 0.002f) repaint(); }
+    void paint (Graphics& g) override
+    {
+        const Rectangle<float> r (2, 2, (float) getWidth() - 10, (float) getHeight() - 12); metal (g, r, Colour (0xff45443f), 1, 14, 1, 5); for (float x : { r.getX() + 9, r.getRight() - 9 }) for (float y : { r.getY() + 12, r.getBottom() - 12 }) screw (g, x, y, 4, x * y);
+        face (g, { r.getX() + 26, r.getY() + 8, 140, r.getHeight() - 16 }, in, "IN", true); face (g, { r.getX() + 176, r.getY() + 8, 140, r.getHeight() - 16 }, out, "OUT", false);
+    }
+    void face (Graphics& g, Rectangle<float> f, float n, const char* t, bool aim)
+    {
+        g.setColour (Colour (0xff0e0d0c)); g.fillRect (f.expanded (3)); g.setColour (Colour (0xffe6d9b4)); g.fillRect (f); rub (g, boxPath (f), 0.4f); g.saveState(); g.reduceClipRegion (f.toNearestInt()); const Point<float> c (f.getCentreX(), f.getBottom() + 40); const float R = f.getHeight() + 22; auto ang = [] (float dB) { return ((dB + 40) / 43 - 0.5f) * 1.25f; };
+        Path arc, hot; arc.addCentredArc (c.x, c.y, R, R, 0, ang (-40), ang (-4), true); hot.addCentredArc (c.x, c.y, R, R, 0, ang (-4), ang (3), true); g.setColour (kBlack); g.strokePath (arc, PathStrokeType (1.4f)); g.setColour (kMarker); g.strokePath (hot, PathStrokeType (3.4f));
+        g.setFont (silk (11)); for (float d : { -40.0f, -30.0f, -20.0f, -10.0f, 0.0f }) { const float a = ang (d); g.setColour (d < 0 ? kBlack : kMarker); g.drawLine (Line<float> (c.getPointOnCircumference (R, a), c.getPointOnCircumference (R + 4, a)), 1.2f); g.drawText (String ((int) -d), Rectangle<float> (22, 12).withCentre (c.getPointOnCircumference (R - 9, a)), Justification::centred); }
+        if (aim) { Path v; const auto q = c.getPointOnCircumference (R + 2, ang (-8)); v.addTriangle (q.x - 4, q.y - 8, q.x + 5, q.y - 7, q.x, q.y); g.setColour (Colour (0xff2c6e34)); g.fillPath (v); }     // play up to this mark
+        g.setColour (kBlack); g.setFont (silk (14)); g.drawText (t, f.withTop (f.getBottom() - 19), Justification::centred); const float a = (n - 0.5f) * 1.25f; g.setColour (Colours::black.withAlpha (0.25f)); g.drawLine (Line<float> (c.translated (3, 2), c.getPointOnCircumference (R + 3, a).translated (3, 2)), 1.4f); g.setColour (kBlack); g.drawLine (Line<float> (c, c.getPointOnCircumference (R + 3, a)), 1.5f); g.restoreState(); g.setColour (Colours::white.withAlpha (0.10f)); Path gl; gl.addQuadrilateral (f.getX(), f.getY(), f.getX() + 52, f.getY(), f.getX() + 20, f.getBottom(), f.getX(), f.getBottom()); g.fillPath (gl);
+    }
+    SteelProcessor& proc; float in = 0, out = 0;
+};
+
+//============================================================================== the unit you are working on
+struct Unit : Component, SettableTooltipClient
+{
+    Unit (SteelProcessor& p) : proc (p)
+    {
+        for (auto* b : { &ir, &ref, &learn, &album }) addChildComponent (*b); for (Component* c : std::initializer_list<Component*> { &power, &left, &right }) addAndMakeVisible (c);
+        left.onClick = [this] { shift (-1); }; right.onClick = [this] { shift (1); }; left.setTooltip ("Move this unit earlier in the chain"); right.setTooltip ("Move this unit later in the chain");
+        ir.onClick = [this] { pick ("Choose a cabinet impulse response", [this] (const File& f) { if (proc.loadIr (f)) setVal (proc, cabMode, 1); else warn(); repaint(); }); };
         ref.onClick = [this] { pick ("Choose a clip where the guitar plays alone", [this] (const File& f) { if (! proc.loadReference (f)) warn(); refresh(); }); };
         learn.onClick = [this] { if (proc.isLearning()) proc.cancelLearning(); else proc.startLearning(); refresh(); };
-        album.onClick = [this] { proc.useAlbumCurve(); refresh(); };
-        power.setTitle ("Power");
+        album.onClick = [this] { proc.useAlbumCurve(); refresh(); }; power.setTitle ("Power");
     }
     std::function<void()> onMove; int block = bAmp;
-    bool light() const { return block == bDelay || block == bFlanger || block == bChorus; }
-    Rectangle<int> body() const { return getLocalBounds().reduced (14).withTrimmedTop (34).withTrimmedBottom (28); }
+    Colour ink() const { const auto& f = info (block); return f.kind == ampK ? Colour (ampArt (proc).ink) : Colour (f.ink); }
+    Rectangle<float> body() const
+    {
+        const auto k = info (block).kind; const int n = (int) info (block).ids.size(); const float W = (float) getWidth() - 12, H = (float) getHeight() - 44;
+        if (k == pedal) { const float w = block == bSix ? 440.0f : n == 4 ? 330.0f : n == 3 ? 340.0f : 280.0f; return Rectangle<float> (0, 0, W, H).withSizeKeepingCentre (w, block == bSix ? 350.0f : 372.0f); }
+        if (k == rack) return Rectangle<float> (0, 0, W, H).withSizeKeepingCentre (W, block == bPq || block == bMatch ? 372.0f : 230.0f);
+        return Rectangle<float> (0, 0, W, H).withSizeKeepingCentre (W, 372);
+    }
     void show (int b)
     {
-        block = b; const auto& f = info (b); controls.clear(); powerA.reset(); powerA = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (proc.state, kParams[kOnParam[b]].id, power);
-        for (size_t i = 0; i < f.ids.size(); ++i) addAndMakeVisible (controls.add (new Control (proc, f.ids[i], f.names[i], b == bSix, light())));
-        left.setVisible (true); right.setVisible (true); ir.setVisible (b == bCab); for (auto* x : { &ref, &learn, &album }) x->setVisible (b == bMatch); resized(); refresh(); repaint();
+        block = b; const auto& f = info (b); setTooltip (f.tip); build(); powerA.reset(); power.getProperties().set ("ink", (int64) ink().getARGB()); powerA = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (proc.state, kParams[kOnParam[b]].id, power);
+        ir.setVisible (b == bCab); for (auto* x : { &ref, &learn, &album }) x->setVisible (b == bMatch); resized(); refresh(); repaint();
     }
+    void build() { const auto& f = info (block); controls.clear(); model = (int) val (proc, ampModel); for (size_t i = 0; i < f.ids.size(); ++i) addAndMakeVisible (controls.add (new Control (proc, f.ids[i], f.names[i], block == bSix, ink(), f.kind == ampK ? ampArt (proc).cap : f.cap, f.tint))); }
     void refresh()
     {
-        if (block == bMatch) { learn.setEnabled (proc.hasReference()); learn.setAlpha (proc.hasReference() ? 1.0f : 0.45f); learn.setButtonText (proc.isLearning() ? "Cancel" : "2. Learn my playing"); repaint(); }
+        if (block == bAmp && model != (int) val (proc, ampModel)) { MessageManager::callAsync ([self = SafePointer<Unit> (this)] { if (self != nullptr && self->block == bAmp) self->show (bAmp); }); }
+        if (block == bMatch) { learn.setEnabled (proc.hasReference()); learn.setButtonText (proc.isLearning() ? "Cancel" : "Learn"); } repaint();
     }
     void resized() override
     {
-        auto top = getLocalBounds().reduced (14, 10).removeFromTop (30); right.setBounds (top.removeFromRight (96)); top.removeFromRight (6); left.setBounds (top.removeFromRight (96)); top.removeFromRight (16); power.setBounds (top.removeFromRight (140));
-        auto b = body().reduced (26, 14).withTrimmedTop (30); const int n = controls.size(); if (n == 0) return;
-        if (block == bMatch) { controls[0]->setBounds (b.removeFromRight (120).withSizeKeepingCentre (112, 136)); auto r = b.removeFromBottom (34); ref.setBounds (r.removeFromLeft (176)); r.removeFromLeft (8); learn.setBounds (r.removeFromLeft (176)); r.removeFromLeft (8); album.setBounds (r.removeFromLeft (146)); return; }
-        if (block == bCab) ir.setBounds (b.removeFromBottom (34).withSizeKeepingCentre (220, 32));
-        const int cols = block == bPq ? 9 : n > 5 && block != bSix ? (n + 1) / 2 : n, rows = (n + cols - 1) / cols, w = jmin (cols > 7 ? 74 : 132, b.getWidth() / cols), h = jmin (block == bSix ? 240 : 136, b.getHeight() / rows), x0 = b.getX() + (b.getWidth() - w * cols) / 2, y0 = b.getY() + (b.getHeight() - h * rows) / 2;
-        for (int i = 0; i < n; ++i) controls[i]->setBounds (x0 + (i % cols) * w, y0 + (i / cols) * h, w, h);
+        auto foot = getLocalBounds().removeFromBottom (34); const int mid = (getWidth() - 12) / 2; left.setBounds (mid - 126, foot.getY(), 120, 28); right.setBounds (mid + 6, foot.getY(), 120, 28);
+        const auto b = body().toNearestInt(); const auto k = info (block).kind; const int n = controls.size(); if (n == 0) return; power.setBounds (k == pedal ? Rectangle<int> (b.getCentreX() - 80, b.getBottom() - 62, 160, 48) : k == rack ? Rectangle<int> (b.getRight() - 172, b.getY() + 8, 150, 32) : Rectangle<int> (b.getRight() - 168, b.getY() + 20, 146, 32));
+        auto lay = [&] (int from, int to, int x, int y, int w, int h, int cols) { for (int i = from; i < to; ++i) controls[i]->setBounds (x + (i - from) % cols * w, y + (i - from) / cols * h, w, h); };
+        if (block == bPq)          lay (0, 9, b.getX() + 116, b.getY() + 44, 124, 106, 3);
+        else if (block == bSix)    lay (0, 7, b.getX() + 24, b.getY() + 48, 56, 226, 7);
+        else if (block == bMatch)  { controls[0]->setBounds (b.getRight() - 128, b.getY() + 130, 104, 120); ref.setBounds (b.getX() + 30, b.getBottom() - 46, 126, 30); learn.setBounds (b.getX() + 164, b.getBottom() - 46, 96, 30); album.setBounds (b.getX() + 268, b.getBottom() - 46, 126, 30); }
+        else if (block == bAmp)    { lay (0, 5, b.getX() + 24, b.getY() + 66, 92, 124, 5); lay (5, 10, b.getX() + 24, b.getY() + 212, 92, 124, 5); }
+        else if (block == bCab)    { lay (0, 5, b.getX() + 24, b.getY() + 66, 92, 124, 5); lay (5, 8, b.getX() + 30, b.getY() + 204, 150, 82, 3); ir.setBounds (b.getCentreX() - 95, b.getY() + 296, 190, 30); }
+        else if (k == rack)        lay (0, n, b.getX() + (b.getWidth() - n * 112) / 2, b.getY() + 62, 112, 138, n);
+        else if (n == 4)           lay (0, 4, b.getX() + 45, b.getY() + 48, 120, 124, 2);
+        else if (n == 3)           lay (0, 3, b.getX() + 20, b.getY() + 74, 100, 132, 3);
+        else                       lay (0, n, b.getX() + 20, b.getY() + 74, 120, 140, n);
     }
     void paint (Graphics& g) override
     {
-        auto all = getLocalBounds().toFloat(); g.setColour (Colour (0xff141518)); g.fillRoundedRectangle (all, 8); const auto& f = info (block); auto r = body().toFloat(); Colour c (f.colour);
-        g.setColour (kText); g.setFont (FontOptions (19.0f, Font::bold)); g.drawText (f.title, 18, 10, 330, 30, Justification::centredLeft);
+        const auto& f = info (block); auto r = body(); const Colour c (f.body), k = ink();
         if (f.kind == pedal)
         {
-            g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (0, 6), 14); g.setGradientFill (ColourGradient (c.brighter (0.25f), r.getX(), r.getY(), c.darker (0.4f), r.getRight(), r.getBottom(), false)); g.fillRoundedRectangle (r, 14);
-            Random rn (9); g.setColour (Colours::white.withAlpha (0.10f)); for (int i = 0; i < 900; ++i) g.fillRect (r.getX() + 6 + rn.nextFloat() * (r.getWidth() - 12), r.getY() + 6 + rn.nextFloat() * (r.getHeight() - 12), 1.3f, 1.3f);
-            g.setColour (Colours::white.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (1.5f), 13, 1.5f); for (float x : { r.getX() + 16, r.getRight() - 16 }) for (float y : { r.getY() + 16, r.getBottom() - 16 }) screw (g, x, y, 6);
+            metal (g, r, c, block == bWah || block == bPitch ? 16.0f : 6.0f, block + 3, 1.5f, 10); for (float x : { r.getX() + 13, r.getRight() - 13 }) for (float y : { r.getY() + 13, r.getBottom() - 13 }) screw (g, x, y, 5.5f, x + y);
+            g.setColour (k); if (block != bSix) { g.setFont (silk (30)); g.drawText (f.title, r.withTop (r.getBottom() - 122).withHeight (40), Justification::centred); g.fillRect (r.getX() + 30, r.getBottom() - 126, r.getWidth() - 60, 2.0f); g.fillRect (r.getX() + 30, r.getBottom() - 78, r.getWidth() - 60, 2.0f); }
+            else { g.setFont (silk (22)); g.drawText (f.title, r.withHeight (44), Justification::centred); }
         }
         else if (f.kind == rack)
         {
-            g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (r.translated (0, 6)); g.setGradientFill (ColourGradient (c.brighter (0.35f), 0, r.getY(), c.darker (0.3f), 0, r.getBottom(), false)); g.fillRoundedRectangle (r, 4); g.setColour (Colours::white.withAlpha (0.025f)); for (float y = r.getY(); y < r.getBottom(); y += 2) g.fillRect (r.getX(), y, r.getWidth(), 1.0f);
-            for (float x : { r.getX() + 13, r.getRight() - 13 }) for (float y : { r.getY() + 26, r.getBottom() - 26 }) { g.setColour (Colours::black); g.fillRoundedRectangle (x - 6, y - 9, 12, 18, 6); screw (g, x, y, 5); } g.setColour (Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (r, 4, 1.2f);
+            metal (g, r, c, 1, block + 3, 1.2f, 10); for (float x : { r.getX() + 11, r.getRight() - 11 }) for (float y : { r.getY() + 30, r.getBottom() - 30 }) { g.setColour (Colour (0xff0b0a0a)); g.fillRoundedRectangle (x - 9, y - 6, 18, 12, 6); screw (g, x, y, 5, x + y); }
+            g.setColour (k); g.setFont (silk (20)); g.drawText (f.title, r.withTrimmedLeft (32).withHeight (48), Justification::centredLeft);
+            if (block == bPq) for (int i = 0; i < 3; ++i) { const float y = r.getY() + 46 + i * 106; g.setColour (k.withAlpha (0.8f)); g.fillRect (r.getX() + 30, y, r.getWidth() - 60, 1.2f); g.setFont (silk (20)); g.drawText (i == 0 ? "LOW" : i == 1 ? "MID" : "HIGH", Rectangle<float> (r.getX() + 34, y + 36, 80, 30), Justification::centredLeft); }
+            else if (block == bMatch) chart (g, { r.getX() + 30, r.getY() + 50, 348, 262 });
+            else { g.setColour (k.withAlpha (0.8f)); g.fillRect (r.getX() + 30, r.getY() + 48, r.getWidth() - 60, 1.2f); }
         }
-        else { const auto& a = kAmpArt[jlimit (0, 4, (int) val (proc, ampModel))]; tolex (g, r, Colour (a.shell), 12); corners (g, r, 26); auto p = r.reduced (16, 30); g.setGradientFill (ColourGradient (Colour (0xff2a2c31), 0, p.getY(), Colour (0xff141518), 0, p.getBottom(), false)); g.fillRoundedRectangle (p, 4); g.setColour (look.accent); g.fillRect (p.getX(), p.getY(), p.getWidth(), 3.0f); }
-        g.setColour (light() ? kInk : kText.withAlpha (0.85f)); g.setFont (FontOptions (15.0f, Font::bold | Font::italic)); g.drawText (f.kind == ampK ? kAmpArt[jlimit (0, 4, (int) val (proc, ampModel))].name : f.title, r.withHeight (f.kind == ampK || f.kind == cabK ? 30.0f : 40.0f), Justification::centred);
-        if (block == bMatch) graph (g, r.reduced (30, 0).withTrimmedTop (40).withTrimmedRight (128).withTrimmedBottom (58));
-        g.setColour (kDim); g.setFont (FontOptions (14.0f)); g.drawText (f.tip, 18, getHeight() - 34, getWidth() - 36, 24, Justification::centredLeft);
+        else
+        {
+            const auto& a = ampArt (proc); tolex (g, r, Colour (a.shell), 8, 12); auto p = r.reduced (16, 14); const Colour plate (f.kind == ampK ? a.plate : 0xffaaa8a2); brushed (g, p, plate, 8); for (float x : { p.getX() + 8, p.getRight() - 8 }) for (float y : { p.getY() + 8, p.getBottom() - 8 }) screw (g, x, y, 3.5f, x + y);
+            g.setColour (k); g.setFont (silk (22)); g.drawText (f.kind == ampK ? String (a.name).toUpperCase() : String ("CABINET / MICROPHONE"), p.withTrimmedLeft (22).withHeight (44), Justification::centredLeft); g.fillRect (p.getX() + 20, p.getY() + 45, p.getWidth() - 40, 1.4f);
+            if (f.kind == ampK) g.fillRect (p.getX() + 20, p.getY() + 188, p.getWidth() - 40, 1.4f); else { const auto nm = proc.irName(); if (nm.isNotEmpty()) { g.setFont (silk (14)); g.drawFittedText ("IR: " + nm, p.withTop (p.getBottom() - 22).withHeight (18).toNearestInt(), Justification::centred, 1); } }
+        }
     }
-    void graph (Graphics& g, Rectangle<float> r)
+    void chart (Graphics& g, Rectangle<float> r)      // pen on chart paper
     {
-        String s = proc.isLearning() ? "Play the same riff: " + String (roundToInt (proc.learnProgress() * 100)) + "% heard" : proc.matchName().isNotEmpty() ? "Matched to: " + proc.matchName() : proc.hasReference() ? "Loaded " + proc.refName + ". Now press Learn and play the same riff." : "Using the estimated album curve. Load a clip for a real match.";
-        g.setColour (proc.isLearning() || proc.matchName().isNotEmpty() ? look.accent.brighter (0.3f) : kText); g.setFont (FontOptions (15.0f)); g.drawFittedText (s, r.removeFromTop (24).toNearestInt(), Justification::centredLeft, 1); r.removeFromBottom (16);
-        g.setColour (Colour (0xff0a0b0c)); g.fillRoundedRectangle (r, 5); auto X = [&] (double f) { return r.getX() + 10 + (float) (std::log (f / 80) / std::log (128.0)) * (r.getWidth() - 20); }; auto Y = [&] (float d) { return r.getCentreY() - d / 16 * r.getHeight() * 0.5f; };
-        g.setFont (FontOptions (12.0f)); for (int d = -12; d <= 12; d += 6) { g.setColour (Colours::white.withAlpha (d == 0 ? 0.3f : 0.1f)); g.fillRect (r.getX(), Y ((float) d), r.getWidth(), 1.0f); } for (auto [fz, t] : { std::pair<double, const char*> { 100, "100" }, { 300, "300" }, { 1000, "1k" }, { 3000, "3k" }, { 9000, "9k" } }) { g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (X (fz), r.getY(), 1.0f, r.getHeight()); g.setColour (kDim); g.drawText (t, Rectangle<float> (40, 14).withCentre ({ X (fz), r.getBottom() + 9 }), Justification::centred); }
-        Path q; for (int i = 0; i < kBands; ++i) { const Point<float> pt (X (bandHz (i)), Y (proc.curve[(size_t) i] * val (proc, mqAmt))); i ? q.lineTo (pt) : q.startNewSubPath (pt); } auto line = q.createPathWithRoundedCorners (8); Path fill (line); fill.lineTo (X (bandHz (kBands - 1)), Y (0)); fill.lineTo (X (80), Y (0)); fill.closeSubPath(); g.setColour (look.accent.withAlpha (0.25f)); g.fillPath (fill); g.setColour (look.accent); g.strokePath (line, PathStrokeType (2.5f));
-        if (proc.isLearning()) { g.setColour (look.accent.withAlpha (0.35f)); g.fillRect (r.withWidth (r.getWidth() * proc.learnProgress()).withTop (r.getBottom() - 6)); }
+        g.setColour (Colour (0xff0d0c0b)); g.fillRect (r.expanded (3)); g.setColour (kPaper); g.fillRect (r); auto X = [&] (double f) { return r.getX() + 14 + (float) (std::log (f / 80) / std::log (128.0)) * (r.getWidth() - 28); }; const float cy = r.getCentreY() + 14; auto Y = [&] (float d) { return cy - d / 16 * (r.getHeight() * 0.5f - 34); };
+        for (int i = 0; i * 9 < r.getWidth(); ++i) { g.setColour (Colour (0xff7a9a86).withAlpha (i % 5 ? 0.22f : 0.5f)); g.fillRect (r.getX() + i * 9, r.getY(), 1.0f, r.getHeight()); } for (int i = 0; i * 9 < r.getHeight(); ++i) { g.setColour (Colour (0xff7a9a86).withAlpha (i % 5 ? 0.22f : 0.5f)); g.fillRect (r.getX(), r.getY() + i * 9, r.getWidth(), 1.0f); } rub (g, boxPath (r), 0.5f);
+        g.setColour (kBlack.withAlpha (0.7f)); g.fillRect (r.getX(), Y (0), r.getWidth(), 1.2f); g.setFont (silk (12.5f)); for (auto [fz, t] : { std::pair<double, const char*> { 100, "100" }, { 300, "300" }, { 1000, "1K" }, { 3000, "3K" }, { 9000, "9K" } }) g.drawText (t, Rectangle<float> (40, 14).withCentre ({ X (fz), r.getBottom() - 9 }), Justification::centred); for (int d : { -12, 12 }) g.drawText ((d > 0 ? "+" : "") + String (d), Rectangle<float> (r.getX() + 3, Y ((float) d) - 7, 30, 14), Justification::centredLeft);
+        Path q; for (int i = 0; i < kBands; ++i) { const Point<float> pt (X (bandHz (i)), Y (proc.curve[(size_t) i] * val (proc, mqAmt))); i ? q.lineTo (pt) : q.startNewSubPath (pt); } g.setColour (kMarker); g.strokePath (q.createPathWithRoundedCorners (8), PathStrokeType (2.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        const String s = proc.isLearning() ? "Play the same riff... " + String (roundToInt (proc.learnProgress() * 100)) + "%" : proc.matchName().isNotEmpty() ? "Matched: " + proc.matchName() : proc.hasReference() ? "Got " + proc.refName + ". Hit Learn, play it." : "Estimated curve. Load a clip!"; g.setColour (kBlack); g.setFont (hand (20)); g.drawFittedText (s, r.reduced (10, 5).removeFromTop (28).toNearestInt(), Justification::centredLeft, 1, 0.7f);
     }
     void shift (int d) { for (int i = 0; i < numB; ++i) if (proc.blockAt (i) == block) { proc.moveBlock (i, jlimit (0, numB - 1, i + d)); break; } if (onMove) onMove(); }
     void pick (const String& title, std::function<void (const File&)> fn) { chooser = std::make_unique<FileChooser> (title, File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg"); SafePointer<Unit> self (this); chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [self, fn] (const FileChooser& c) { if (self != nullptr && c.getResult() != File()) fn (c.getResult()); }); }
     void warn() { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Could not use that file", "It could not be read, or it is too short or silent."); }
-    SteelProcessor& proc; Look& look; OwnedArray<Control> controls; ToggleButton power; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> powerA;
-    TextButton left { "< Earlier" }, right { "Later >" }, ir { "Load cabinet IR..." }, ref { "1. Load record clip..." }, learn { "2. Learn my playing" }, album { "Use album curve" }; std::unique_ptr<FileChooser> chooser;
+    SteelProcessor& proc; OwnedArray<Control> controls; ToggleButton power; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> powerA; int model = -1;
+    TextButton left { "< Move" }, right { "Move >" }, ir { "Load cab IR" }, ref { "Load clip" }, learn { "Learn" }, album { "Undo match" }; std::unique_ptr<FileChooser> chooser;
 };
 
 struct SteelEditor : AudioProcessorEditor, private Timer
 {
-    SteelEditor (SteelProcessor& s) : AudioProcessorEditor (s), proc (s), chain (s, look), stage (s, look), unit (s, look)
+    SteelEditor (SteelProcessor& s) : AudioProcessorEditor (s), proc (s), chain (s), stage (s), unit (s), list (s), meters (s)
     {
-        setLookAndFeel (&look); look.setAccent (kAccent[proc.album()]); setWantsKeyboardFocus (false);
-        for (int i = 0; i < (int) presets().size(); ++i) albums.addItem (String (presets()[(size_t) i].name) + "  (" + presets()[(size_t) i].year + ")", i + 1); albums.setTitle ("Album"); albums.setSelectedId (proc.album() + 1, dontSendNotification);
-        albums.onChange = [this] { const int n = albums.getSelectedId() - 1; if (n >= 0 && n != proc.album()) proc.applyPreset (n); changed(); };
-        prev.onClick = [this] { step (-1); }; next.onClick = [this] { step (1); }; reset.onClick = [this] { proc.applyPreset (proc.album()); changed(); };
-        for (Component* c : std::initializer_list<Component*> { &albums, &prev, &next, &reset, &chain, &stage, &unit }) addAndMakeVisible (c);
-        chain.onSelect = [this] (int b) { unit.show (b); }; stage.onSelect = [this] (int b) { chain.choose (b); }; unit.onMove = [this] { chain.repaint(); };
-        unit.show (bAmp); setSize (1180, 740); startTimerHz (24);
+        setLookAndFeel (&look); setWantsKeyboardFocus (false); setOpaque (true); for (Component* c : std::initializer_list<Component*> { &stage, &meters, &unit, &list, &reset, &chain }) addAndMakeVisible (c);
+        reset.onClick = [this] { proc.applyPreset (proc.album()); changed(); }; reset.setTooltip ("Put this album's tone and chain back to standard");
+        list.onPick = [this] (int n) { if (n != proc.album()) proc.applyPreset (n); changed(); }; chain.onSelect = [this] (int b) { unit.show (b); }; stage.onSelect = [this] (int b) { chain.choose (b); }; unit.onMove = [this] { chain.repaint(); };
+        unit.show (bAmp); setSize (1180, 760); startTimerHz (24);
     }
     ~SteelEditor() override { setLookAndFeel (nullptr); }
-    void step (int d) { const int n = (int) presets().size(); albums.setSelectedId ((proc.album() + d + n) % n + 1); }
-    void changed() { look.setAccent (kAccent[proc.album()]); shown = proc.album(); repaint(); unit.refresh(); }
-    void resized() override { prev.setBounds (330, 17, 34, 34); albums.setBounds (370, 17, 350, 34); next.setBounds (726, 17, 34, 34); reset.setBounds (774, 17, 104, 34); chain.setBounds (14, 108, 1152, 126); stage.setBounds (14, 246, 440, 480); unit.setBounds (466, 246, 700, 480); }
+    void changed() { shown = proc.album(); list.repaint(); unit.refresh(); repaint (946, 392, 234, 170); }
+    void resized() override { stage.setBounds (0, 0, 402, 562); meters.setBounds (410, 14, 346, 84); reset.setBounds (780, 40, 140, 30); unit.setBounds (410, 104, 528, 452); list.setBounds (948, 8, 226, 386); chain.setBounds (0, 562, 1180, 198); makeRoom(); }
+    void makeRoom()                                    // painted block wall, drawn once
+    {
+        room = Image (Image::RGB, getWidth(), getHeight(), true); Graphics g (room); g.fillAll (Colour (0xff6f6d61)); Random rn (12); const float bw = 118, bh = 56;
+        for (int y = 0; y * bh < 540; ++y) for (int x = -1; x * bw < getWidth(); ++x) { const Rectangle<float> b (x * bw + (y % 2 ? bw / 2 : 0) + 1.5f, y * bh + 1.5f, bw - 3, bh - 3); const Colour c = Colour (0xff8f8c7d).withMultipliedBrightness (0.95f + rn.nextFloat() * 0.09f); g.setColour (c); g.fillRect (b); g.setColour (Colours::white.withAlpha (0.10f)); g.fillRect (b.withHeight (1.5f)); g.setColour (Colours::black.withAlpha (0.16f)); g.fillRect (b.withTop (b.getBottom() - 2)); for (int i = 0; i < 9; ++i) { g.setColour (Colours::black.withAlpha (0.10f)); const float s = 1 + rn.nextFloat() * 2.4f; g.fillEllipse (b.getX() + rn.nextFloat() * bw, b.getY() + rn.nextFloat() * bh, s, s); } }
+        for (int i = 0; i < 16; ++i) { const float x = rn.nextFloat() * getWidth(), y = rn.nextFloat() * 520; g.setColour (Colours::black.withAlpha (0.10f)); g.drawLine (x, y, x + (rn.nextFloat() - 0.5f) * 80, y + rn.nextFloat() * 14, 1.4f); }
+        g.setColour (Colour (0xff3a342d)); g.fillRect (0, 518, getWidth(), 60); g.setColour (Colour (0xff2a2520)); g.fillRect (0, 510, getWidth(), 9); g.setTiledImageFill (grain(), 0, 0, 1.0f); g.fillAll(); g.setGradientFill (ColourGradient (Colours::transparentBlack, getWidth() * 0.5f, 200, Colours::black.withAlpha (0.34f), 0, 620, true)); g.fillAll();
+    }
     void timerCallback() override
     {
-        if (shown != proc.album()) { albums.setSelectedId (proc.album() + 1, dontSendNotification); changed(); }
-        double h = 0; for (int i = 0; i < numP; ++i) h = h * 1.000123 + val (proc, i) * (i + 1); for (int i = 0; i < numB; ++i) h += proc.blockAt (i) * (i + 3.7) * 1000; for (auto c : proc.curve) h = h * 1.01 + c;
-        if (h != last) { last = h; chain.repaint(); stage.repaint(); if (unit.block == bMatch || unit.block == bAmp) unit.repaint(); }
-        if (unit.block == bMatch && (proc.isLearning() || was)) unit.refresh(); was = proc.isLearning(); repaint (896, 12, 272, 48);
+        if (shown != proc.album()) changed(); double h = 0; for (int i = 0; i < numP; ++i) h = h * 1.000123 + val (proc, i) * (i + 1); for (int i = 0; i < numB; ++i) h += proc.blockAt (i) * (i + 3.7) * 1000; for (auto c : proc.curve) h = h * 1.01 + c;
+        if (h != last) { last = h; chain.repaint(); stage.repaint(); if (unit.block == bMatch || unit.block == bAmp) unit.refresh(); }
+        if (unit.block == bMatch && (proc.isLearning() || was)) unit.refresh(); was = proc.isLearning(); meters.tick();
     }
     void paint (Graphics& g) override
     {
-        const Colour a = look.accent; g.fillAll (Colour (0xff0b0b0d)); g.setGradientFill (ColourGradient (a.withAlpha (0.38f), 120, 0, a.withAlpha (0.0f), 620, 120, true)); g.fillRect (0, 0, getWidth(), 110);
-        g.setColour (Colours::black.withAlpha (0.35f)); for (int i = -60; i < getWidth(); i += 7) g.drawLine ((float) i, 100, i + 60.0f, 0, 1.0f);
-        const Font f (FontOptions (33.0f, Font::bold | Font::italic)); g.setFont (f); g.setColour (Colours::black); g.drawText ("SOUTHERN STEEL", 18, 15, 300, 40, Justification::centredLeft); g.setGradientFill (ColourGradient (Colours::white, 0, 16, Colour (0xff8d9096), 0, 50, false)); g.drawText ("SOUTHERN STEEL", 16, 13, 300, 40, Justification::centredLeft);
-        const auto& p = presets()[(size_t) proc.album()]; g.setColour (a.brighter (0.35f)); g.setFont (FontOptions (15.0f, Font::bold)); g.drawText (p.evidence, 18, 72, 300, 26, Justification::centredLeft); g.setColour (kText); g.setFont (FontOptions (15.0f)); g.drawFittedText (p.note, 330, 66, 836, 38, Justification::centredLeft, 2);
-        meter (g, "IN", 20, proc.inPeak); meter (g, "OUT", 40, proc.outPeak);
+        g.drawImageAt (room, 0, 0); const auto& p = presets()[(size_t) proc.album()];       // index card: what is actually known about this record's rig
+        g.saveState(); g.addTransform (AffineTransform::rotation (-0.014f, 1060, 470)); const Rectangle<float> r (956, 400, 208, 148); auto q = boxPath (r); shadow (g, q, 5); g.setColour (Colour (0xfff0ead9)); g.fillPath (q); g.setColour (Colour (0xff6e8fa8).withAlpha (0.35f)); for (float y = 442; y < 545; y += 15) g.fillRect (r.getX(), y, r.getWidth(), 1.0f); g.setColour (kMarker.withAlpha (0.5f)); g.fillRect (r.getX(), 427.0f, r.getWidth(), 1.2f); rub (g, q, 0.6f);
+        g.setColour (kMarker); g.setFont (typed (13)); g.drawFittedText (String (p.evidence).replace ("Evidence: ", "Evidence:"), Rectangle<int> (964, 407, 194, 18), Justification::centredLeft, 1, 0.7f); g.setColour (kBlack); g.setFont (typed (12.8f)); g.drawFittedText (p.note, Rectangle<int> (964, 430, 194, 114), Justification::topLeft, 7, 0.85f); g.restoreState();
     }
-    void meter (Graphics& g, const char* t, int y, float v)
-    {
-        const float dB = Decibels::gainToDecibels (v, -60.0f); g.setColour (kText); g.setFont (FontOptions (13.0f, Font::bold)); g.drawText (t, 896, y - 3, 34, 16, Justification::centredLeft);
-        for (int i = 0; i < 30; ++i) { const float at = -60 + i * 2.0f; const Colour c = at >= -4 ? Colour (0xffff4433) : at >= -14 ? Colour (0xfff2c230) : look.accent; g.setColour (dB > at ? c : Colours::white.withAlpha (0.10f)); g.fillRoundedRectangle (932 + i * 7.8f, (float) y, 6, 10, 1.5f); }
-        if (t[0] == 'I') { g.setColour (kText); g.fillRect (932 + 26 * 7.8f - 1.5f, y - 3.0f, 2.0f, 16.0f); }     // aim for -8 dB peaks
-    }
-    SteelProcessor& proc; Look look; TooltipWindow tips { this, 600 }; ComboBox albums; TextButton prev { "<" }, next { ">" }, reset { "Reset tone" }; Chain chain; Stage stage; Unit unit; int shown = -1; double last = -1; bool was = false;
+    SteelProcessor& proc; Look look; TooltipWindow tips { this, 600 }; Chain chain; Stage stage; Unit unit; Setlist list; Meters meters; TextButton reset { "Reset tone" }; Image room; int shown = -1; double last = -1; bool was = false;
 };
 }
 AudioProcessorEditor* SteelProcessor::createEditor() { return new SteelEditor (*this); }
 
-// Used by SteelCheck to photograph the interface.
+// Used by SteelCheck to photograph and exercise the interface.
 void selectUnitForTest (AudioProcessorEditor& e, int block) { dynamic_cast<SteelEditor&> (e).chain.choose (block); }
 AudioProcessorEditor& dragUnitForTest (AudioProcessorEditor& e, int from, int to)
 {
-    auto& c = dynamic_cast<SteelEditor&> (e).chain; auto src = Desktop::getInstance().getMainMouseSource(); const auto now = Time::getCurrentTime(); const Point<float> a ((from + 0.5f) * c.w(), 60), b ((to + 0.5f) * c.w(), 60);
+    auto& c = dynamic_cast<SteelEditor&> (e).chain; auto src = Desktop::getInstance().getMainMouseSource(); const auto now = Time::getCurrentTime(); const Point<float> a (c.left (from) + c.w() * 0.5f, 100), b (c.left (to) + c.w() * 0.5f, 100);
     auto ev = [&] (Point<float> p) { return MouseEvent (src, p, ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, &c, &c, now, a, now, 1, true); };
     c.mouseDown (ev (a)); c.mouseDrag (ev (b)); c.mouseUp (ev (b)); return e;
 }
