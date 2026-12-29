@@ -147,6 +147,7 @@ public:
     using Params = std::array<float, numP>;
     std::array<std::atomic<float>, kBands> bandGain {};       // written by the message thread
     HumHunter hum;
+    std::atomic<float> learnedDb { -120 };                    // where the gate has put its own threshold, -120 = nothing learned
 
     // Health. A unit that produces an invalid or runaway signal is silenced and restarted on its own; if it keeps
     // failing it is rested for a few seconds while the rest of the rig plays on.
@@ -165,14 +166,14 @@ public:
         ampLat = juce::roundToInt (os[0]->getLatencyInSamples()); drLat = juce::roundToInt (drOs->getLatencyInSamples());
         auto len = [this] (double s) { return (int) (sr * s) + 8; };
         for (int c = 0; c < 2; ++c) { wetD[c].prepare (len (0.02)); flD[c].prepare (len (0.02)); chD[c].prepare (len (0.03)); rmD[c].prepare (len (0.06)); piD[c].prepare (len (0.09)); dlD[c].prepare (len (0.95)); ampBy[c].prepare (64); drBy[c].prepare (64); }
-        dbl.prepare (len (0.05)); hum.prepare (sr); for (auto& c : notchDepth) c = 0; for (auto& r : rest) r = 0; for (auto& s : strikes) s = 0; resting = 0;
+        dbl.prepare (len (0.05)); hum.prepare (sr); floorIn = 0; learnedDb = -120; rawIn = 0; blocks.fill ({}); blockAt = 0; blockN = 0; blockPk = rawPk = 0; for (auto& c : notchDepth) c = 0; for (auto& r : rest) r = 0; for (auto& s : strikes) s = 0; resting = 0;
         capture.assign ((size_t) (sr * 10), 0.0f); capturePos = -1;
         reverb.setSampleRate (sr); reset();
     }
     void reset()
     {
         for (int b = 0; b < numB; ++b) resetBlock (b);
-        for (auto& f : notch) f.reset(); env = 0; gateG = 0; hold = 0; open = false; duck = 0; first = true;
+        for (auto& f : notch) f.reset(); gLo.reset(); gLo.lp (sr, 1800, 0.707); gRaw.reset(); gRaw.like (gLo); env = 0; gateG = 0; hold = 0; open = false; duck = 0; first = true;
     }
     int latency() const { return ampLat + drLat; }
 
@@ -311,20 +312,20 @@ private:
         if (const int f = testFault.exchange (-1); f >= 0) poison (f);
         if ((calm += n) > sr) { calm = 0; for (auto& k : strikes) k = 0; }
         int down = 0; for (auto& r : rest) if (r > 0) { r -= n; ++down; } resting = down;
-        float gate[sub], clean[sub]; const double ig = lin (p[inTrim]), thr = lin (p[gateThr]), thrLo = thr * 0.6;
+        float gate[sub], clean[sub]; const double ig = lin (p[inTrim]), thr = listenFloor (ig, floorOver), thrLo = juce::jmax (lin (p[gateThr]) * 0.6, juce::jmin (listenFloor (ig, floorHold), thr * 0.6));      // once open, stay open until the note sinks into the noise
         const double rel = std::exp (-1 / (sr * 0.008)), att = 1 - std::exp (-1 / (sr * 0.0008)), gr = 1 - std::exp (-1 / (sr * 0.001 * p[gateRel] * 0.4));
         for (int i = 0; i < n; ++i) clean[i] = std::isfinite (in[i]) ? juce::jlimit (-8.0f, 8.0f, (float) (in[i] * ig)) : 0.0f;
-        hum.push (clean, n); dehum (clean, n);
-        if (! std::isfinite (env) || ! std::isfinite (gateG)) { env = 0; gateG = 0; faults.fetch_add (1); lastFault = bGate; }
+        hum.push (clean, n); for (int i = 0; i < n; ++i) rawPk = juce::jmax (rawPk, std::abs (gRaw (clean[i]))); dehum (clean, n);
+        if (! std::isfinite (env) || ! std::isfinite (gateG) || ! std::isfinite (gLo.z1 + gRaw.z1)) { gLo.reset(); gRaw.reset(); blockPk = rawPk = 0; env = 0; gateG = 0; faults.fetch_add (1); lastFault = bGate; }
         for (int i = 0; i < n; ++i)                   // the gate always listens to the clean guitar, wherever it acts
         {
             const double x = clean[i];
-            env = juce::jmax (std::abs (x), env * rel);
+            const double heard = std::abs (gLo (x)); env = juce::jmax (heard, env * rel); blockPk = juce::jmax (blockPk, heard);     // below the clicks of dimmers and chargers, where the strings are
             if (env > thr) { open = true; hold = (int) (sr * 0.012); }
             else if (env < thrLo) { if (hold > 0) --hold; else open = false; }
             gateG += (open ? 1.0 - gateG : -gateG) * (open ? att : gr); gate[i] = (float) gateG; L[i] = (float) x * ease * ease * (3 - 2 * ease); if (ease < 1) ease = juce::jmin (1.0f, ease + (float) (1 / (sr * 0.005)));
         }
-        hearSqueal (clean, lift, n);
+        learnFloor (n, ig); hearSqueal (clean, lift, n);
         Sig s { { L, R }, n, false };
         for (int i = 0; i < numB; ++i)
         {
@@ -340,6 +341,25 @@ private:
             L[i] = ceiling ((float) dcOut[0] (L[i]) * og * duck); R[i] = ceiling ((float) dcOut[1] (R[i]) * og * duck);
         }
     }
+
+    // The gate finds its own threshold. Whenever the guitar is idle it notes how loud the leftover noise is and stays a
+    // little above that; the Threshold knob is the lowest it will go. It remembers the noisiest it has been lately,
+    // because letting go of the strings makes a guitar buzz louder.
+    double listenFloor (double trim, double over) const { const double knob = lin (p[gateThr]); return p[humMode] < 0.5f ? knob : juce::jmax (knob, juce::jmin (floorIn * trim * over, floorCap)); }
+    void learnFloor (int n, double trim)
+    {
+        if ((blockN += n) < (int) (sr * 0.1)) return;
+        blockN = 0; const int size = (int) blocks.size(); blocks[(size_t) blockAt] = { blockPk / juce::jmax (1e-6, trim), rawPk / juce::jmax (1e-6, trim) }; blockAt = (blockAt + 1) % size; blockPk = rawPk = 0;
+        if (hum.idle.load (std::memory_order_relaxed))
+        {
+            double m = 0, raw = 0; for (int age = 4; age < 8; ++age) { const auto& k = blocks[(size_t) ((blockAt - 1 - age + 2 * size) % size)]; m = juce::jmax (m, k.first); raw = juce::jmax (raw, k.second); }      // skip the newest: a note may just have started
+            if (raw > rawIn * 0.8) { floorIn = m; rawIn = juce::jmax (raw, rawIn * 0.9971); }                 // as noisy as it gets: this is the level to beat, with whatever the notches have already taken off
+            else { rawIn *= 0.9971; floorIn = juce::jmax (m, floorIn * 0.9971); }                          // quieter, so probably a hand on the strings: come down only a quarter of a dB a second
+        }
+        learnedDb = floorIn > 0 && p[humMode] >= 0.5f ? (float) (20 * std::log10 (listenFloor (trim, floorOver))) : -120.0f;
+    }
+    static constexpr double floorOver = 2.0, floorHold = 1.12, floorCap = 0.0178;      // opens 6 dB above the noise, closes 1 dB above it, never above -35 dB
+    Biquad gLo, gRaw; std::array<std::pair<double, double>, 10> blocks {}; double floorIn = 0, rawIn = 0, blockPk = 0, rawPk = 0; int blockAt = 0, blockN = 0;
 
     void dehum (float* x, int n)
     {

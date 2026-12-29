@@ -39,6 +39,26 @@ double heard (const std::vector<float>& a, const std::vector<float>& b, size_t f
 }
 std::vector<float> humSignal (double sr, double secs, double mains, double level) { std::vector<float> h ((size_t) (sr * secs)); Random r (3); const double rel[] = { 1, 0.55, 0.7, 0.3, 0.42, 0.2, 0.25 }; for (size_t i = 0; i < h.size(); ++i) { double y = 0; for (int k = 0; k < 7; ++k) y += rel[k] * std::sin (MathConstants<double>::twoPi * mains * (k + 1) * i / sr + k * 1.3); h[i] = (float) (level * (y + 0.01 * (r.nextDouble() - 0.5))); } return h; }
 
+// --stage buzz riff.wav start idle.wav first last : a real guitar's recorded idle noise, then playing on top of it, then noise again
+int buzzTests (const char* path, double at, const char* noise, int from, int to)
+{
+    const double sr = 44100; const size_t S = (size_t) sr; const auto hum = load (noise, 1, 16), riff = load (path, at, 9), all = load (noise, 1, 23); if (hum.size() < 16 * S || riff.size() < 9 * S) return 3;
+    auto x = hum, clean = std::vector<float> (hum.size(), 0.0f); for (size_t i = 0; i < riff.size(); ++i) { x[i + 4 * S] += riff[i]; clean[i + 4 * S] = riff[i]; }
+    for (int al = from; al <= to; ++al)
+    {
+        Rig g; g.p.applyPreset (al); g.set ("dblOn", 0); g.start (sr, 256); g.play (std::vector<float> (x.begin(), x.begin() + 4 * (std::ptrdiff_t) S)); const int found = g.notches(); const float learned = g.p.engine.learnedDb; g.start (sr, 256); const auto o = g.play (x); g.start (sr, 256); const auto ref = g.play (clean); g.start (sr, 256); const auto real = g.play (all);
+        const size_t F = S / 20; double loud = -200; std::vector<double> a, b; for (size_t i = 0; i + F <= o.size(); i += F) { a.push_back (rms (o, i, i + F)); b.push_back (rms (ref, i, i + F)); loud = jmax (loud, b.back()); }
+        int notes = 0, lost = 0; String gone; for (size_t i = 80; i < 260; ++i) if (b[i] > loud - 22 && rms (riff, (i - 80) * F, (i - 79) * F) > rms (hum, 0, S) + 8) { ++notes; if (a[i] < b[i] - 6) { ++lost; gone << " " << String (i * 0.05 - 4, 2) << ":" << roundToInt (rms (riff, (i - 80) * F, (i - 79) * F)); } }
+        double first = -1; for (size_t i = 0; i < 80 && first < 0; ++i) { bool q = true; for (size_t k = i; k < 80; ++k) q = q && a[k] < loud - 60; if (q) first = i * 0.05; }
+        int open = 0; for (size_t i = 0; i + F <= real.size(); i += F) if (i > 2 * S && rms (real, i, i + F) > loud - 60) ++open;
+        const double before = rms (o, 2 * S, 4 * S) - loud, after = rms (o, 14 * S + S / 2, 16 * S) - loud;
+        std::cout << String (presets()[(size_t) al].name).paddedRight (' ', 34) << "idle " << String (before, 0) << " dB, after playing " << String (after, 0) << " dB vs the riff; quiet after " << String (first, 2) << " s; noise got through " << String (open * 0.05, 2) << " of 21 s; notes lost " << lost << " of " << notes << "; notches " << found << ", gate learned " << String (learned, 0) << " dB" << std::endl; if (lost) std::cout << "      lost at (s:dry level)" << gone << std::endl;
+        { std::vector<float> y (all.begin(), all.begin() + 5 * (std::ptrdiff_t) S); y.insert (y.end(), all.begin() + 18 * (std::ptrdiff_t) S, all.begin() + 22 * (std::ptrdiff_t) S); y.insert (y.end(), all.begin(), all.begin() + 5 * (std::ptrdiff_t) S); g.start (sr, 256); const auto z = g.play (y); int late = 0; for (size_t i = 9 * S; i + F <= z.size(); i += F) if (rms (z, i, i + F) > loud - 60) ++late; std::cout << "      after letting go of the strings: " << String (late * 0.05, 2) << " s of noise" << std::endl; check (late <= 4, "stays shut when you let go of the strings"); }
+        const double tail = rms (ref, 14 * S + S / 2, 16 * S) - loud; std::cout << "      reverb left at that point without any noise: " << String (tail, 1) << " dB" << std::endl; check (before < -60 && after < jmax (-60.0, tail + 1.5) && open <= 4, "silent when you are not playing"); check (lost * 50 <= notes, "playing gets through"); check (fine (o), "valid audio");
+    }
+    return fails;
+}
+
 int humTests (const char* path, double at)
 {
     const double sr = 48000; const auto dry = load (path, at, 12); if (dry.empty()) return 3; Rig g; const size_t S = (size_t) sr;
@@ -108,12 +128,14 @@ int soak (const char* path, double minutes, int seed)      // simulated hours, w
     for (int64 k = 0; k < blocks; ++k)
     {
         if (k % 4000 == 3999) { ++changes; switch (r.nextInt (6)) { case 0: g.p.applyPreset (r.nextInt (11)); break; case 1: g.p.moveBlock (r.nextInt (numB), r.nextInt (numB)); break; case 2: { MemoryBlock s; g.p.getStateInformation (s); g.p.setStateInformation (s.getData(), (int) s.getSize()); break; } case 3: { const int q = r.nextInt (numB); if (q != bAmp && q != bGate) g.set (kParams[kOnParam[q]].id, (float) r.nextInt (2)); break; } case 4: g.set ("gain", 4 + r.nextFloat() * 6); break; default: g.p.applyPreset (g.p.album()); } }
-        if (k == tenth) { first = Time::getMillisecondCounterHiRes() - t0; m0 = memory(); } if (k == blocks - tenth) t0 = Time::getMillisecondCounterHiRes();
+        if (k == tenth) { first = Time::getMillisecondCounterHiRes() - t0; m0 = memory(); }
         for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, dry.data() + pos, 128); float ip = 0; for (int i = 0; i < 128; ++i) ip = jmax (ip, std::abs (dry[(size_t) (pos + i)])); inLoud = 0.9 * inLoud + 0.1 * ip; pos += 128; if (pos + 128 > (int64) dry.size()) pos = 0;
         g.p.processBlock (b, g.m); const float pk = b.getMagnitude (0, 128); if (! (pk <= 1.0f)) ok = false; if (inLoud > 0.03 && ip > 0.02f && pk < 0.002f) { gap += 128 / sr * 1000; longest = jmax (longest, gap); } else gap = 0;
     }
-    last = Time::getMillisecondCounterHiRes() - t0; const double grown = ((double) memory() - (double) m0) / 1048576;
-    check (ok, String (minutes, 0) + " min of playing, " + String (changes) + " changes: every sample valid"); check (g.p.engine.faults == 0, "no internal faults (" + String (g.p.engine.faults.load()) + ")"); check (longest < 60, "longest dropout while playing " + String (longest, 0) + " ms"); check (last < first * 1.7, "speed holds: first tenth " + String (first / 1000, 1) + " s, last tenth " + String (last / 1000, 1) + " s"); check (grown < 8, "memory growth " + String (grown, 1) + " MB");
+    // Different albums and pedals cost different amounts, so compare with a fresh copy on the very same settings.
+    juce::ignoreUnused (first); { Rig h; MemoryBlock st; g.p.getStateInformation (st); h.p.setStateInformation (st.getData(), (int) st.getSize()); h.start (sr, 128); first = last = 1e9; const std::vector<float> bit (dry.begin(), dry.begin() + 4 * (std::ptrdiff_t) sr); for (int i = 0; i < 4; ++i) { auto t = Time::getMillisecondCounterHiRes(); h.play (bit, 128); first = jmin (first, Time::getMillisecondCounterHiRes() - t); t = Time::getMillisecondCounterHiRes(); g.play (bit, 128); last = jmin (last, Time::getMillisecondCounterHiRes() - t); } }
+    const double grown = ((double) memory() - (double) m0) / 1048576;
+    check (ok, String (minutes, 0) + " min of playing, " + String (changes) + " changes: every sample valid"); check (g.p.engine.faults == 0, "no internal faults (" + String (g.p.engine.faults.load()) + ")"); check (longest < 60, "longest dropout while playing " + String (longest, 0) + " ms"); check (last < first * 1.25, "speed holds: 4 s of playing takes a fresh copy " + String (first, 0) + " ms, this one " + String (last, 0) + " ms"); check (grown < 8, "memory growth " + String (grown, 1) + " MB");
     return fails;
 }
 
@@ -146,6 +168,6 @@ int live (const char* path, double seconds, int seed, int only, int bl)         
 int stage (int argc, char** argv)
 {
     const String w (argv[2]); if (argc < 4) return 2; const double a = argc > 4 ? String (argv[4]).getDoubleValue() : 0; int r = 2;
-    if (w == "live") r = live (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 2, argc > 6 ? String (argv[6]).getIntValue() : -1, argc > 7 ? String (argv[7]).getIntValue() : 64); else { ScopedJuceInitialiser_GUI gui; if (w == "profile") r = profile (argv[3]); if (w == "hum") r = humTests (argv[3], a); if (w == "faults") r = faultTests (argv[3], a); if (w == "rates") r = rateTests (argv[3], a); if (w == "soak") r = soak (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 1); }
+    if (w == "live") r = live (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 2, argc > 6 ? String (argv[6]).getIntValue() : -1, argc > 7 ? String (argv[7]).getIntValue() : 64); else { ScopedJuceInitialiser_GUI gui; if (w == "profile") r = profile (argv[3]); if (w == "buzz" && argc > 7) r = buzzTests (argv[3], a, argv[5], String (argv[6]).getIntValue(), String (argv[7]).getIntValue()); if (w == "hum") r = humTests (argv[3], a); if (w == "faults") r = faultTests (argv[3], a); if (w == "rates") r = rateTests (argv[3], a); if (w == "soak") r = soak (argv[3], a, argc > 5 ? String (argv[5]).getIntValue() : 1); }
     std::cout << (r ? "FAILED " + String (r) : String ("ALL PASSED")) << "  [" << w << "]" << std::endl; return r;
 }

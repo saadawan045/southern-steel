@@ -96,7 +96,7 @@ const Paint& info (int b)
         { "eq", "PARAMETRIC EQ", rack, 0xff1c1c1c, 0xffece6d6, pointer, 0xff8f2a22, { pqLoF, pqLoG, pqLoQ, pqMidF, pqMidG, pqMidQ, pqHiF, pqHiG, pqHiQ }, { "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH", "FREQ", "LEVEL", "WIDTH" }, "Before the amp it changes how it distorts. After the amp it shapes the tone." },
         { "6 band", "SIX BAND EQ", pedal, 0xff2f5a94, 0xfff1ecdd, ribbed, 0, { m100, m200, m400, m800, m1k6, m3k2, mxrLvl }, { "100", "200", "400", "800", "1.6K", "3.2K", "VOL" }, "Boosting into the amp adds gain at that frequency." },
         { "amp", "", ampK, 0, 0, skirted, 0, { gain, bass, mid, treble, pres, squeal, ampModel, hotAmp, wetAmp, flMix, flRate }, { "GAIN", "BASS", "MIDDLE", "TREBLE", "PRESENCE", "SQUEAL", "HEAD", "HOT AMP", "FLANGED", "DEPTH", "SPEED" }, "Squeal lifts pinch harmonics and leaves ordinary notes alone. Hot Amp and Flanged blend in a second and third amp, as on Far Beyond Driven." },
-        { "gate", "NOISE GATE", rack, 0xff34424d, 0xffeae6da, pointer, 0xff2a2a2a, { inTrim, gateThr, gateRel, humMode, inChan }, { "INPUT", "THRESHOLD", "RELEASE", "HUM FILTER", "CHANNEL" }, "Stop playing for a moment and the hum filter finds steady noise and notches it out. Hum + Squeal also catches a lone, loud, steady whistle." },
+        { "gate", "NOISE GATE", rack, 0xff34424d, 0xffeae6da, pointer, 0xff2a2a2a, { inTrim, gateThr, gateRel, humMode, inChan }, { "INPUT", "THRESHOLD", "RELEASE", "HUM FILTER", "CHANNEL" }, "Stop playing for a second: the gate learns how noisy your guitar is and sets itself just above that. Threshold is the lowest it will go. Hum Filter off = manual gate." },
         { "flanger", "FLANGER", pedal, 0xff8d8b85, 0xff171615, skirted, 0, { fpRate, fpDepth, fpFb, fpMix }, { "SPEED", "WIDTH", "REGEN", "MIX" }, "After the amp it sweeps the distortion. Before the amp it is subtler." },
         { "cab", "", cabK, 0xff1f1e1d, 0xff161514, skirted, 0, { micPos, room, lowCut, highCut, outLvl, cabModel, cabMode, mic }, { "OFF CENTRE", "ROOM", "LOW CUT", "HIGH CUT", "OUTPUT", "CABINET", "SOURCE", "MIC" }, "You can also drag the microphone across the speaker in the picture." },
         { "match", "RECORD MATCH", rack, 0xff9c9a93, 0xff161514, skirted, 0, { mqAmt }, { "AMOUNT" }, "Load a song from the album and the tone is fitted to its guitars at once. Refine fits it to your own guitar: press it and play the same riff." },
@@ -429,8 +429,9 @@ struct Unit : Component, SettableTooltipClient
     String humText() const
     {
         if (val (proc, humMode) < 0.5f) return "hum filter off"; std::vector<int> hz; for (int i = 0; i < HumHunter::slots; ++i) if (proc.engine.hum.depth[(size_t) i] > 0) hz.push_back (roundToInt (proc.engine.hum.freq[(size_t) i].load()));
-        if (hz.empty()) return "listening... no hum found"; std::sort (hz.begin(), hz.end()); String s ("cutting "); for (size_t i = 0; i < hz.size() && i < 7; ++i) s << (i ? ", " : "") << hz[i]; return s + (hz.size() > 7 ? "... Hz" : " Hz");
+        if (hz.empty()) return gateText(); std::sort (hz.begin(), hz.end()); String s ("cutting "); for (size_t i = 0; i < hz.size() && i < 4; ++i) s << (i ? ", " : "") << hz[i]; return s + (hz.size() > 4 ? "... Hz" : " Hz") + ", " + gateText();
     }
+    String gateText() const { const float d = proc.engine.learnedDb.load(); return d < -119 ? String ("stop playing for a second: learning your noise") : "gate set at " + String (roundToInt (d)) + " dB"; }
     void chart (Graphics& g, Rectangle<float> r)      // pen on chart paper
     {
         g.setColour (Colour (0xff0d0c0b)); g.fillRect (r.expanded (3)); g.setColour (kPaper); g.fillRect (r); auto X = [&] (double f) { return r.getX() + 14 + (float) (std::log (f / 80) / std::log (128.0)) * (r.getWidth() - 28); }; const float cy = r.getCentreY() + 14; auto Y = [&] (float d) { return cy - d / 16 * (r.getHeight() * 0.5f - 34); };

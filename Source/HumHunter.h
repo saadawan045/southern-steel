@@ -54,7 +54,7 @@ public:
         const int b0 = (int) (40 * N / sr), b1 = juce::jmin (N / 2 - 3, (int) (9000 * N / sr)); nFound = 0;
         for (int b = juce::jmax (3, b0); b < b1; ++b)
         {
-            const float m = mag[(size_t) b]; if (m < 1.8e-4f || m < mag[(size_t) b - 1] || m <= mag[(size_t) b + 1] || m < mag[(size_t) b - 2] || m < mag[(size_t) b + 2]) continue;   // -75 dBFS
+            const float m = mag[(size_t) b]; if (m < 1.8e-4f || m < mag[(size_t) b - 1] || m <= mag[(size_t) b + 1] || m < mag[(size_t) b - 2] || m < mag[(size_t) b + 2]) continue;   // -75 dBFS: weaker lines are left to the gate, notching them all costs tone
             near.clear(); for (int k = juce::jmax (2, b - 60); k <= juce::jmin (N / 2 - 1, b + 60); ++k) if (std::abs (k - b) > 4) near.push_back (mag[(size_t) k]);
             std::nth_element (near.begin(), near.begin() + (std::ptrdiff_t) near.size() / 2, near.end());
             const double over = 20 * std::log10 (m / (near[near.size() / 2] + 1e-9)); if (over < 14) continue;
@@ -69,10 +69,16 @@ public:
 
         // A tone must turn up in two looks running before it is touched.
         age (true);
+        for (int s = 0; s < slots; ++s) if (depth[(size_t) s] > 0 && ! isSqueal[s])      // a hand on the strings makes the hum quieter, not gone: keep the notch while any trace is left
+        {
+            const int b = juce::jlimit (3, N / 2 - 70, juce::roundToInt (freq[(size_t) s] * N / sr)); float m = 0; for (int k = b - 2; k <= b + 2; ++k) m = juce::jmax (m, mag[(size_t) k]);
+            near.clear(); for (int k = juce::jmax (2, b - 60); k <= b + 60; ++k) if (std::abs (k - b) > 4) near.push_back (mag[(size_t) k]);
+            std::nth_element (near.begin(), near.begin() + (std::ptrdiff_t) near.size() / 2, near.end()); if (m > 5.0e-6f && m > 2 * near[near.size() / 2]) missed[s] = 0;
+        }
         for (int i = 0; i < nFound; ++i)
         {
             const auto& t = found[i]; int s = slotFor (t.hz);
-            if (s >= 0) { seen[s] = 1; missed[s] = 0; freq[(size_t) s] = t.hz; depth[(size_t) s] = juce::jmax (t.cut, depth[(size_t) s].load() - 1.0f); continue; }
+            if (s >= 0) { seen[s] = 1; missed[s] = 0; freq[(size_t) s] = t.hz; depth[(size_t) s] = juce::jmax (t.cut, depth[(size_t) s].load() - 0.05f); continue; }
             bool twice = false; for (int k = 0; k < nPending; ++k) twice = twice || std::abs (pending[k].hz - t.hz) < juce::jmax (0.8f, t.hz * 0.004f);
             if (! twice) continue;
             for (s = 0; s < slots && depth[(size_t) s] > 0; ++s) {} if (s == slots) continue;
