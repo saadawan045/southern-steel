@@ -2,7 +2,7 @@
 
 A guitar amp plugin (VST3, Windows) with eleven tones inspired by Dimebag Darrell's records: nine Pantera albums, Damageplan's *New Found Power* and *Rebel Meets Rebel*.
 
-![Southern Steel](docs/v5.0.0.png)
+![Southern Steel](docs/v5.1.0.png)
 
 ## How accurate are the tones?
 
@@ -14,7 +14,7 @@ To get closer to a record, open the **Match** unit and load a song from the albu
 
 ## Install
 
-1. Unzip [`releases/Southern-Steel-v5.0.0.zip`](releases/).
+1. Unzip [`releases/Southern-Steel-v5.1.0.zip`](releases/).
 2. Copy `Southern Steel.vst3` into `C:\Program Files\Common Files\VST3`.
 3. Rescan plugins in your DAW.
 
@@ -28,7 +28,7 @@ To get closer to a record, open the **Match** unit and load a song from the albu
 - **Pedalboard:** the signal runs left to right, from the guitar to the speakers. Drag units to reorder them. The footswitches turn them on and off.
 - **IN meter:** aim for your loudest peaks to reach the green mark (-8 dB).
 - **Squeal:** lifts pinch harmonics and leaves ordinary notes alone.
-- **Noise gate:** stop playing for a couple of seconds and the hum filter finds steady hum and notches it out. *Hum + Squeal* also catches a lone, loud whistle.
+- **Noise gate:** stop playing for a second or two. The gate learns how noisy your guitar is and sets itself just above that, and the hum filter notches out steady hum. *Hum + Squeal* also catches a lone, loud whistle.
 - **Doubler:** switch it off if you record two takes and pan them yourself.
 
 For live use, choose an ASIO driver and a 128-sample buffer, and open the plugin window once before the set.
@@ -50,6 +50,7 @@ The build also makes `SteelCheck.exe`:
 ```
 SteelCheck "<path to Southern Steel.vst3>" <output folder>     full check
 SteelCheck --stage hum    <dry guitar.wav> <start seconds>     hum filter
+SteelCheck --stage buzz   <dry guitar.wav> <start seconds> <idle noise.wav> <first album> <last album>
 SteelCheck --stage faults <dry guitar.wav> <start seconds>     breaks every unit on purpose
 SteelCheck --stage rates  <dry guitar.wav> <start seconds>     sample rates, buffers, restarts
 SteelCheck --stage soak   <dry guitar.wav> <minutes> <seed>    long simulated sessions

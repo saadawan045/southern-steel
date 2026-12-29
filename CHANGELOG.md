@@ -1,6 +1,16 @@
 # Timeline
 
-Versions 1 to 4 were made on 28 December 2026, version 5 on 29 December. Each is tagged, and `releases/` holds the plugin as it was. Between the tags, the commits are the actual edits in order, including the mistakes and their fixes.
+Versions 1 to 4 were made on 28 December 2026, versions 5 and 5.1 on 29 December. Each is tagged, and `releases/` holds the plugin as it was. Between the tags, the commits are the actual edits in order, including the mistakes and their fixes.
+
+## v5.1.0 - A gate that learns
+
+![v5.1.0](docs/v5.1.0.png)
+
+- The noise gate finds its own threshold. When you stop playing it measures how noisy the guitar is and sits just above that; the Threshold knob is now the lowest it will go. Turn the Hum Filter off for a fully manual gate.
+- It listens below 1800 Hz, so sharp mains buzz no longer looks like playing. On a real recording of a buzzing guitar, v5.0.0 let the noise through all the time; now none gets through, on any album.
+- It remembers the noisier level when you touch the strings, so letting go does not open it.
+- The gate panel shows the level it has learned.
+- New test (`--stage buzz`), and the long-session speed test now compares like with like.
 
 ## v5.0.0 - Squeals and songs
 
