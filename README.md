@@ -14,7 +14,7 @@ To get closer to a record, open the **Match** unit and load a song from the albu
 
 ## Install
 
-1. Unzip [`releases/Southern-Steel-v5.2.0.zip`](releases/).
+1. **[Download the latest version](https://github.com/saadawan045/southern-steel/raw/main/releases/Southern-Steel-v5.2.0.zip)** (v5.2.0, 2.4 MB) and unzip it. Older versions are in [`releases/`](releases/).
 2. Copy `Southern Steel.vst3` into `C:\Program Files\Common Files\VST3`.
 3. Rescan plugins in your DAW.
 
@@ -71,6 +71,10 @@ SteelCheck --stage live   <dry guitar.wav> <seconds> <seed> -1 <buffer>
 
 See [CHANGELOG.md](CHANGELOG.md) for the timeline.
 
+## Licence
+
+Southern Steel is free software under the [GNU AGPLv3](LICENSE): you may use, change and share it, and anything you distribute that is built on it must stay open under the same licence.
+
 ## Credits
 
-Built with [JUCE](https://juce.com), which has its own licence terms (AGPLv3 or a JUCE licence). Written with Claude Code. Not affiliated with or endorsed by Pantera, the Abbott estate, Randall, Dunlop/MXR, Furman, Krank or Shure.
+Built with [JUCE](https://juce.com), used here under the AGPLv3. Written with Claude Code. Not affiliated with or endorsed by Pantera, the Abbott estate, Randall, Dunlop/MXR, Furman, Krank or Shure.
