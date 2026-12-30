@@ -1,6 +1,21 @@
 # Timeline
 
-Versions 1 to 4 were made on 28 December 2026, versions 5 and 5.1 on 29 December. Each is tagged, and `releases/` holds the plugin as it was. Between the tags, the commits are the actual edits in order, including the mistakes and their fixes.
+Versions 1 to 4 were made on 28 December 2026, versions 5 and 5.1 on 29 December, version 5.2 on 30 December. Each is tagged, and `releases/` holds the plugin as it was. Between the tags, the commits are the actual edits in order, including the mistakes and their fixes.
+
+## v5.2.0 - Dime's chain
+
+![v5.2.0](docs/v5.2.0.png)
+
+- The signal chain follows what Dime and his producer described: wah, Whammy, Furman EQ, MXR six band, noise gate, amp, flanger/doubler in the amp's loop, cabinet, then delay and reverb. Before this the gate came after the amp.
+- Reinventing the Steel: the MXR flanger/doubler is on, as the producer listed it.
+- The Great Southern Trendkill: chorus and flanged amp are off, since Dime only used them now and then.
+- New Found Power: voiced as the Warhead, which he plugged straight into, so both outboard EQs are off.
+- The Doubler now comes before delay and reverb, because it stands in for a second recorded take.
+- Album curves and loudness refitted. Fixed a small bump after moving a unit while a note rings.
+
+Sources: Guitar World's [Far Beyond Driven](https://www.guitarworld.com/features/dimebag-darrell-far-beyond-driven), [Trendkill](https://www.guitarworld.com/gw-archive/archive-dimebag-darrell-discusses-panteras-1996-album-great-southern-trendkill), [Reinventing the Steel](https://www.guitarworld.com/features/producer-sterling-winfield-on-the-making-of-panteras-final-album-reinventing-the-steel) and [signature gear](https://www.guitarworld.com/features/dimebag-darrell-reinventing-squeal) articles, the Vulgar-era quote on [Equipboard](https://equipboard.com/pros/dimebag-darrell), and [Ultimate Guitar](https://www.ultimate-guitar.com/articles/features/complete_guide_to_pantera_cowboys_from_hell-47369). No rig is documented for the 1983-88 albums or Rebel Meets Rebel; they use the same order.
+
+Saved projects keep their old order until you pick the album again.
 
 ## v5.1.0 - A gate that learns
 

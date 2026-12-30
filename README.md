@@ -2,7 +2,7 @@
 
 A guitar amp plugin (VST3, Windows) with eleven tones inspired by Dimebag Darrell's records: nine Pantera albums, Damageplan's *New Found Power* and *Rebel Meets Rebel*.
 
-![Southern Steel](docs/v5.1.0.png)
+![Southern Steel](docs/v5.2.0.png)
 
 ## How accurate are the tones?
 
@@ -14,13 +14,13 @@ To get closer to a record, open the **Match** unit and load a song from the albu
 
 ## Install
 
-1. Unzip [`releases/Southern-Steel-v5.1.0.zip`](releases/).
+1. Unzip [`releases/Southern-Steel-v5.2.0.zip`](releases/).
 2. Copy `Southern Steel.vst3` into `C:\Program Files\Common Files\VST3`.
 3. Rescan plugins in your DAW.
 
 ## Listen
 
-[`demos/All albums back to back.wav`](demos/) plays one riff through every album in release order. The rest of `demos/` has each album on its own. `demos/Your squeals/` compares pinch harmonics before and after v5.0.0. The files in `demos/Your playing/` were rendered with v2.0.0.
+[`demos/All albums back to back.wav`](demos/) plays one riff through every album in release order (rendered with v5.0.0). The rest of `demos/` has each album on its own. `demos/Your squeals/` compares pinch harmonics before and after v5.0.0. The files in `demos/Your playing/` were rendered with v2.0.0.
 
 ## Use
 
