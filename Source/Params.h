@@ -98,6 +98,9 @@ enum B { bPitch, bWah, bDrive, bPq, bSix, bAmp, bGate, bFlanger, bCab, bMatch, b
 inline constexpr int kOnParam[numB] = { whOn, waOn, drOn, pqOn, mxrOn, ampOn, gateOn, flOn, cabOn, mqOn, chOn, dlOn, rvOn, dblOn };
 inline constexpr unsigned long long packOrder (const int* o) { unsigned long long v = 0; for (int i = 0; i < numB; ++i) v |= (unsigned long long) o[i] << (4 * i); return v; }
 inline constexpr int slotOf (unsigned long long v, int i) { return (int) ((v >> (4 * i)) & 15); }
-inline constexpr int kDefaultOrder[numB] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+// Dime, after Vulgar: "I run my guitar out into a Furman PQ-4, MXR Blue six-band EQ, into my Rocktron Hush 2-B noise gate, and into the amps."
+// Wah and Whammy sat between guitar and rig, the MXR flanger/doubler in the amp's loop, and delay was added by the soundman, after the
+// microphone. The order never changed; what changed from album to album is which units were in use, and the presets switch those.
+inline constexpr int kDefaultOrder[numB] = { bWah, bPitch, bDrive, bPq, bSix, bGate, bAmp, bFlanger, bChorus, bCab, bMatch, bDouble, bDelay, bReverb };
 inline constexpr int kBands = 22;                      // third octaves from 80 Hz to 10 kHz
 inline double bandHz (int i) { double f = 80; for (int k = 0; k < i; ++k) f *= 1.2599210498948732; return f; }

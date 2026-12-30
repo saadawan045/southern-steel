@@ -308,7 +308,7 @@ private:
 
     void chunk (const float* in, float* L, float* R, int n, const Params& t, unsigned long long ord, juce::dsp::Convolution* conv)
     {
-        if (smooth (t, ord, n)) { std::fill_n (L, n, 0.0f); std::fill_n (R, n, 0.0f); hum.push (in, n); ease = 0; settle = (int) (sr * 0.014); warm = 0; return; }      // faded out: do the switch now, play on in the next slice
+        if (smooth (t, ord, n)) { std::fill_n (L, n, 0.0f); std::fill_n (R, n, 0.0f); hum.push (in, n); ease = 0; settle = (int) (sr * 0.024); warm = 0; return; }      // faded out: do the switch now, play on in the next slice
         if (const int f = testFault.exchange (-1); f >= 0) poison (f);
         if ((calm += n) > sr) { calm = 0; for (auto& k : strikes) k = 0; }
         int down = 0; for (auto& r : rest) if (r > 0) { r -= n; ++down; } resting = down;
@@ -415,7 +415,7 @@ private:
                 amp (s);
                 if (warm < 1)                   // mute the amp's settling thump here, before any delay can store and replay it
                 {
-                    const float up = settle > 0 ? 0.0f : (float) (1 / (sr * 0.004)); float w = warm;
+                    const float up = settle > 0 ? 0.0f : (float) (1 / (sr * 0.012)); float w = warm;
                     for (int c = 0; c < s.chans(); ++c) { w = warm; for (int i = 0; i < n; ++i) { s.c[c][i] *= w; w = juce::jmin (1.0f, w + up); } } warm = w;
                 }
                 if (p[squeal] > 0.01f)          // fill the scooped mids, but only while a squeal is ringing
